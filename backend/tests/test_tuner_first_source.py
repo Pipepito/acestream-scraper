@@ -199,3 +199,27 @@ def test_kodi_overlapping_gets_share_it_and_then_it_is_spent(monkeypatch):
     second.ended()
     assert (first.chosen, second.chosen) == ('b' * 40, 'b' * 40)
     assert tuner_first_source.open_channel('10.0.0.9', 7).chosen is None
+
+
+@pytest.mark.parametrize('cooldown', ['EARLY_DEATH_COOLDOWN_SECONDS', 'NO_DATA_COOLDOWN_SECONDS'])
+def test_a_longer_relay_cooldown_does_not_outlast_the_60_seconds(cooldown, monkeypatch):
+    """The relay keeps some failures behind the others for longer (an early
+    death 30 min, no byte at all 10 min). A person's choice is ignored only
+    while the failure is under 60 s old, as documented, not for that whole
+    time."""
+    import time
+    from app.services import tuner_first_source, tuner_playback_service as playback
+    monkeypatch.setattr(tuner_first_source, '_choices', {})
+    monkeypatch.setattr(playback, '_failures', OrderedDict())
+    playback.record_source_failure('b' * 40, getattr(playback, cooldown))
+    real = time.monotonic
+    monkeypatch.setattr(playback.time, 'monotonic', lambda: real() + 30)
+    assert playback.failed_recently('b' * 40)
+    tuner_first_source.choose_first_source('10.0.0.9', 7, 'b' * 40)
+    assert tuner_first_source.open_channel('10.0.0.9', 7).chosen is None
+    monkeypatch.setattr(playback.time, 'monotonic', lambda: real() + playback.FAILURE_COOLDOWN_SECONDS + 1)
+    assert not playback.failed_recently('b' * 40)
+    tuner_first_source.choose_first_source('10.0.0.9', 7, 'b' * 40)
+    assert tuner_first_source.open_channel('10.0.0.9', 7).chosen == 'b' * 40
+    # The relay's own order still keeps it behind the others.
+    assert playback.prefer_recovered_sources(['b' * 40, 'a' * 40]) == ['a' * 40, 'b' * 40]

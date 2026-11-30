@@ -52,6 +52,9 @@ logger = logging.getLogger(__name__)
 # Short, bounded process-local memory prevents reconnects picking a known failure
 # ahead of healthy alternatives. It does not overwrite verified DB probe results.
 _failures: OrderedDict[str, float] = OrderedDict()
+# When each remembered failure really happened: `_failures` holds a time
+# shifted by the cooldown, which failed_recently must not measure from.
+_failed_at: dict[str, float] = {}
 _failure_lock = threading.Lock()
 FAILURE_COOLDOWN_SECONDS = 60.0
 # Video that dies within its first minute is most likely an old broadcast the
@@ -71,10 +74,12 @@ NO_DATA_COOLDOWN_SECONDS = 600.0
 def record_source_failure(content_id: str, cooldown: float = FAILURE_COOLDOWN_SECONDS) -> None:
     with _failure_lock:
         # Stored as if it had failed later, so the usual cooldown lasts `cooldown`.
-        _failures[content_id] = time.monotonic() + cooldown - FAILURE_COOLDOWN_SECONDS
+        now = time.monotonic()
+        _failures[content_id] = now + cooldown - FAILURE_COOLDOWN_SECONDS
+        _failed_at[content_id] = now
         _failures.move_to_end(content_id)
         while len(_failures) > 4096:
-            _failures.popitem(last=False)
+            _failed_at.pop(_failures.popitem(last=False)[0], None)
 
 
 def _forget_old_failures() -> None:
@@ -82,6 +87,7 @@ def _forget_old_failures() -> None:
     for cid, failed_at in list(_failures.items()):
         if now - failed_at >= FAILURE_COOLDOWN_SECONDS:
             del _failures[cid]
+            _failed_at.pop(cid, None)
 
 
 def prefer_recovered_sources(content_ids: list[str]) -> list[str]:
@@ -92,10 +98,14 @@ def prefer_recovered_sources(content_ids: list[str]) -> list[str]:
 
 def failed_recently(content_id: str) -> bool:
     """Whether the relay saw this source fail in the last
-    FAILURE_COOLDOWN_SECONDS."""
+    FAILURE_COOLDOWN_SECONDS, measured from the failure itself: a longer
+    cooldown (an early death, no byte at all) keeps the source behind the
+    others in prefer_recovered_sources, not "recent" here for longer."""
     with _failure_lock:
         _forget_old_failures()
-        return content_id in _failures
+        failed_at = _failed_at.get(content_id)
+        return (content_id in _failures and failed_at is not None
+                and time.monotonic() - failed_at < FAILURE_COOLDOWN_SECONDS)
 
 
 # How each attempt at a source ended, for per-source statistics. Outcomes:

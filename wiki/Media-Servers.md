@@ -245,7 +245,8 @@ opening of a TV channel start with one of that channel's sources:
 content ID or `url:<sha1>`; a source of another channel answers 404), then open
 `/tuner/channel/{tv_channel_id}.ts` as usual. `DELETE` on the same path goes back
 to the automatic order. The chosen source goes first even if the last check found
-it offline, unless the relay saw it fail in the last 60 seconds. It applies to one
+it offline, unless the relay saw it fail in the last 60 seconds (the longer waits
+the relay gives some failures do not apply to a choice). It applies to one
 opening only: Kodi's HEAD and both GETs start with it, and once that opening ends
 (played, closed or cancelled) a new GET uses the automatic order. If the chosen
 source fails, the relay continues in the automatic order and does not come back to

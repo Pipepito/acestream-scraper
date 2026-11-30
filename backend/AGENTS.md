@@ -112,7 +112,8 @@ PYTHONPATH=backend alembic -c backend/migrations/alembic.ini upgrade head
 - «Starts with» (`services/tuner_first_source.py`, `POST`/`DELETE
   /tuner/channel/{id}/first-source`): a source a person chose goes first for the
   next opening of that channel from that device, even if recently offline, unless
-  the relay saw it fail in the last 60 s. The key is the client IP the app sees:
+  the relay saw it fail in the last 60 s (`failed_recently`, measured from the
+  failure itself: the relay's longer cooldowns only reorder). The key is the client IP the app sees:
   clients entering through the Docker gateway share one choice. It lasts 30 s and
   only that opening: Kodi's HEAD and both GETs must see it, so a GET does not use
   it up; the first GET to end leaves `STOP_LINGER_SECONDS` for the second, the next

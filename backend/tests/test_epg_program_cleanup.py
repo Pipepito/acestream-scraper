@@ -94,3 +94,28 @@ def test_cleanup_task_purges_and_closes_its_session(seeded_programs, monkeypatch
 
     assert result["deleted"] == 2
     assert closed["count"] == 1
+
+
+def test_purge_commits_in_batches_so_the_database_is_not_held(seeded_programs, monkeypatch):
+    """A box switched off for days purges days of guide at once. In one
+    transaction that held SQLite's lock for minutes, and no channel could be
+    opened meanwhile; each batch is committed on its own."""
+    from sqlalchemy import event
+    from app.services import epg_channels
+
+    _set_retention(monkeypatch, "0.5")
+    monkeypatch.setattr(epg_channels, "PURGE_BATCH_SIZE", 2)
+    commits = []
+
+    def count(session):
+        commits.append(1)
+
+    event.listen(seeded_programs, "after_commit", count)
+    try:
+        result = EPGService(seeded_programs).purge_expired_programs(now=NOW)
+    finally:
+        event.remove(seeded_programs, "after_commit", count)
+
+    assert result["deleted"] == 3
+    assert _titles(seeded_programs) == {"on air", "tonight"}
+    assert len(commits) == 2

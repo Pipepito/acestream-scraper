@@ -9,6 +9,7 @@ from an old check; a recent offline verdict still leaves a source out.
 """
 from datetime import datetime, timedelta, timezone
 
+from app.services.set_aside_sources import FAILURE, set_aside_sources
 from app.models.models import AcestreamChannel, TVChannel
 from app.services.tuner_service import TunerService
 
@@ -56,9 +57,7 @@ def test_the_route_uses_this_order(db_session, monkeypatch):
 
 
 def test_manual_preferences_override_automatic_ranking_but_keep_safety_filters(db_session, monkeypatch):
-    from collections import OrderedDict
-    from app.services import tuner_playback_service as playback
-    monkeypatch.setattr(playback, "_failures", OrderedDict())
+    set_aside_sources.clear()
     tv = _channel(db_session)
     _stream(db_session, 'a', tv, online=True, hours_ago=1, bitrate=9_000_000)
     _stream(db_session, 'b', tv, online=True, hours_ago=70, bitrate=1_000_000)
@@ -73,5 +72,5 @@ def test_manual_preferences_override_automatic_ranking_but_keep_safety_filters(d
     db_session.commit()
     service = TunerService(db_session)
     assert service.relay_stream_ids(tv.id) == ['b' * 40, 'a' * 40]
-    playback.record_source_failure('b' * 40)
-    assert playback.prefer_recovered_sources(service.relay_stream_ids(tv.id)) == ['a' * 40, 'b' * 40]
+    set_aside_sources.record('b' * 40, FAILURE)
+    assert set_aside_sources.order(service.relay_stream_ids(tv.id)) == ['a' * 40, 'b' * 40]

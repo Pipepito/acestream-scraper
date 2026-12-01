@@ -12,13 +12,14 @@ from unittest.mock import Mock
 
 import pytest
 
+from app.services.set_aside_sources import set_aside_sources
 import app.services.tuner_playback_service as playback
 from app.services.stream_relay import EngineStreamError, RelayRegistry
 
 
 @pytest.fixture(autouse=True)
 def clean_failures(monkeypatch):
-    monkeypatch.setattr(playback, '_failures', __import__('collections').OrderedDict())
+    set_aside_sources.clear()
 
 
 def test_the_stall_timeout_is_above_a_healthy_sources_longest_gap():

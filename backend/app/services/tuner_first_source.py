@@ -17,8 +17,8 @@ through the PVR as always, so ↑ ↓ and the channel's info keep working.
 - **If the chosen source fails** the relay goes on in the automatic order
   and never comes back to it: its refreshed candidates leave it out, and the
   choice is spent at once, so the next GET does not start with it either.
-  That does not depend on the relay's failure memory (FAILURE_COOLDOWN_SECONDS).
-- **A source the relay saw fail a moment ago** (failed_recently) is not put
+  That does not depend on the relay's failure memory (set_aside_sources.SET_ASIDE_SECONDS).
+- **A source the relay saw fail a moment ago** (set_aside_sources.failed_recently) is not put
   first: the choice is ignored for that GET.
 
 Process memory only; nothing is written to the DB.
@@ -29,7 +29,8 @@ import threading
 import time
 from dataclasses import dataclass
 
-from app.services.tuner_playback_service import STOP_LINGER_SECONDS, failed_recently
+from app.services.set_aside_sources import set_aside_sources
+from app.services.tuner_playback_service import STOP_LINGER_SECONDS
 
 CHOICE_SECONDS = 30.0
 # Kodi's second GET of the same opening comes within the engine's stop linger
@@ -113,6 +114,6 @@ def open_channel(device: str, tv_channel_id: int) -> ChannelOpening:
                 choice.first_end_at is not None and now - choice.first_end_at >= SAME_OPENING_SECONDS)):
             del _choices[(device, tv_channel_id)]
             choice = None
-    if choice is not None and failed_recently(choice.source_id):
+    if choice is not None and set_aside_sources.failed_recently(choice.source_id):
         choice = None
     return ChannelOpening(choice)

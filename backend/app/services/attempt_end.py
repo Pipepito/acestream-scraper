@@ -18,16 +18,12 @@ from dataclasses import dataclass
 from typing import Optional
 
 from app.services.engine_client import EngineRefusedError, EngineUnavailableError
+from app.services.set_aside_sources import EARLY_DEATH, FAILURE, NO_DATA
 
 # Video that dies within its first minute is most likely an old broadcast the
 # engine still holds pieces of: the source failed to start, and stays behind
 # the others for longer.
 EARLY_DEATH_SECONDS = 60.0
-
-# Why a source is set aside (what the relay's failure memory records).
-FAILURE = 'failure'
-NO_DATA = 'no_data'
-EARLY_DEATH = 'early_death'
 
 
 @dataclass(frozen=True)

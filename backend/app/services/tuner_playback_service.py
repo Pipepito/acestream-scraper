@@ -12,6 +12,7 @@ from typing import AsyncIterator, Awaitable, Callable, Collection
 import anyio
 import httpx
 
+from app.services.attempt_end import EARLY_DEATH, FAILURE, NO_DATA, AttemptFacts, end_of_attempt
 from app.services.engine_client import EngineClient, EngineRefusedError, EngineUnavailableError
 from app.services.source_reader import Attempt, EngineReader, HttpReader, SourceReader, SourceReaders
 from app.services.stream_relay import EngineStreamError, RelayInfo, RelayRegistry, relay_engine_stream, relay_registry
@@ -60,8 +61,7 @@ _failure_lock = threading.Lock()
 FAILURE_COOLDOWN_SECONDS = 60.0
 # Video that dies within its first minute is most likely an old broadcast the
 # engine still holds pieces of: the source failed to start, and stays behind
-# the others for longer.
-EARLY_DEATH_SECONDS = 60.0
+# the others for longer (see attempt_end.EARLY_DEATH_SECONDS).
 EARLY_DEATH_COOLDOWN_SECONDS = 1800.0
 # A source that sent no byte in its whole start time stays behind the others for
 # longer than the plain 60 s too (16-11: a channel opened again two minutes later
@@ -70,6 +70,11 @@ EARLY_DEATH_COOLDOWN_SECONDS = 1800.0
 # An engine session that ends at once keeps the plain cooldown: it is often the
 # previous viewing's session still closing, not the source.
 NO_DATA_COOLDOWN_SECONDS = 600.0
+_COOLDOWN_BY_SET_ASIDE = {
+    EARLY_DEATH: EARLY_DEATH_COOLDOWN_SECONDS,
+    NO_DATA: NO_DATA_COOLDOWN_SECONDS,
+    FAILURE: FAILURE_COOLDOWN_SECONDS,
+}
 
 
 def record_source_failure(content_id: str, cooldown: float = FAILURE_COOLDOWN_SECONDS) -> None:
@@ -109,13 +114,8 @@ def failed_recently(content_id: str) -> bool:
                 and time.monotonic() - failed_at < FAILURE_COOLDOWN_SECONDS)
 
 
-# How each attempt at a source ended, for per-source statistics. Outcomes:
-# no_data (no byte in time), empty_session (the engine ended it at once),
-# engine_refused, engine_unavailable, upstream_error, early_death (video, then
-# dead within EARLY_DEATH_SECONDS), stall (silent for STALL_SECONDS after
-# that), ended (the source ended after that), ok (it played until the
-# viewer left) and handover (it played until a newer GET of the channel took
-# over); `seconds` is how long it played.
+# How each attempt at a source ended, for per-source statistics: the outcomes
+# are listed in attempt_end; `seconds` is how long it played.
 _outcome_recorder: Callable[..., None] | None = None
 
 
@@ -441,20 +441,9 @@ async def relay_ranked_streams(
                         logger.info('TV relay source %s ended empty at start; retrying it once', content_id)
                         continue
                     played = (last_at - first_at) if first_at is not None else 0.0
-                    early_death = first_at is not None and played < EARLY_DEATH_SECONDS
-                    record_source_failure(content_id, EARLY_DEATH_COOLDOWN_SECONDS if early_death else
-                                          NO_DATA_COOLDOWN_SECONDS if first_at is None and isinstance(exc, TimeoutError) else
-                                          FAILURE_COOLDOWN_SECONDS)
-                    outcome = (
-                        'early_death' if early_death else
-                        'stall' if first_at is not None and isinstance(exc, TimeoutError) else
-                        'ended' if first_at is not None else
-                        'no_data' if isinstance(exc, TimeoutError) else
-                        'empty_session' if isinstance(exc, StopAsyncIteration) else
-                        'engine_refused' if isinstance(exc, EngineRefusedError) else
-                        'engine_unavailable' if isinstance(exc, EngineUnavailableError) else
-                        'upstream_error'
-                    )
+                    ended = end_of_attempt(AttemptFacts(exc, first_at is not None, played))
+                    record_source_failure(content_id, _COOLDOWN_BY_SET_ASIDE[ended.set_aside])
+                    outcome = ended.outcome
                     checkpoint.finish(_with_clock(outcome, clock_watch), played)
                     if opening is not None:
                         opening.failed.append(content_id)
@@ -465,13 +454,7 @@ async def relay_ranked_streams(
                         healthy = last_at - first_at >= HEALTHY_SECONDS
                     # Do not include upstream exception text: it can contain URLs
                     # with credentials. Keep EOF distinct from our read deadline.
-                    reason = (
-                        'read_timeout' if isinstance(exc, TimeoutError) else
-                        'upstream_eof' if isinstance(exc, StopAsyncIteration) else
-                        'engine_refused' if isinstance(exc, EngineRefusedError) else
-                        'engine_unavailable' if isinstance(exc, EngineUnavailableError) else
-                        'upstream_error'
-                    )
+                    reason = ended.reason
                     logger.info(
                         'TV relay source ended content_id=%s reason=%s phase=%s route=%s experimental_transcoding=%s',
                         content_id, reason, 'streaming' if first_at is not None else 'starting',

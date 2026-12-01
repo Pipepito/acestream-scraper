@@ -1,10 +1,10 @@
 """Null packets (PID 0x1FFF) are padding, not media: the relay leaves them out,
 so a source that sends only padding looks silent and the next one is tried."""
 import asyncio
-import collections
 
 import pytest
 
+from app.services.set_aside_sources import set_aside_sources
 from app.services import tuner_playback_service as playback
 from app.services.stream_relay import RelayRegistry
 from app.services.ts_nulls import drop_null_packets
@@ -51,7 +51,7 @@ def test_a_trailing_partial_packet_is_kept():
 @pytest.fixture
 def engine_sources(monkeypatch):
     """Each content ID plays the chunks given for it, then stays open and silent."""
-    monkeypatch.setattr(playback, "_failures", collections.OrderedDict())
+    set_aside_sources.clear()
     plays = {}
 
     async def fake_relay(engine, content_id, client_label, **kwargs):

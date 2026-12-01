@@ -4,6 +4,7 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
+from app.services.set_aside_sources import FAILURE, SET_ASIDE_SECONDS, set_aside_sources
 from app.services.stream_relay import EngineStreamError, RelayRegistry
 from app.services.engine_client import EngineRefusedError
 from functools import partial
@@ -15,7 +16,7 @@ relay_ranked_streams = partial(default_relay_ranked_streams, experimental_transc
 
 @pytest.fixture(autouse=True)
 def remux_test_transport(monkeypatch):
-    monkeypatch.setattr('app.services.tuner_playback_service._failures', __import__('collections').OrderedDict())
+    set_aside_sources.clear()
     # Lifecycle tests use byte markers; real media remuxing is tested separately.
     async def identity(source, **kwargs):
         try:
@@ -399,13 +400,12 @@ async def test_default_retries_startup_failure_without_encoding(monkeypatch):
 
 
 def test_failed_source_cooldown_expires(monkeypatch):
-    from app.services import tuner_playback_service as service
     now = [100.0]
-    monkeypatch.setattr(service.time, 'monotonic', lambda: now[0])
-    service.record_source_failure('one')
-    assert service.prefer_recovered_sources(['one', 'two']) == ['two', 'one']
-    now[0] += service.FAILURE_COOLDOWN_SECONDS
-    assert service.prefer_recovered_sources(['one', 'two']) == ['one', 'two']
+    monkeypatch.setattr(set_aside_sources, '_clock', lambda: now[0])
+    set_aside_sources.record('one', FAILURE)
+    assert set_aside_sources.order(['one', 'two']) == ['two', 'one']
+    now[0] += SET_ASIDE_SECONDS[FAILURE]
+    assert set_aside_sources.order(['one', 'two']) == ['one', 'two']
 
 
 @pytest.mark.asyncio

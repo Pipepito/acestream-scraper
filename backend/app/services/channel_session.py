@@ -25,6 +25,7 @@ from app.config.database import SessionLocal
 from app.repositories.settings_repository import SettingsRepository
 from app.services import tuner_first_source, tuner_playback_service as playback
 from app.services.engine_client import EngineClient, EngineUnavailableError
+from app.services.set_aside_sources import set_aside_sources
 from app.services.source_reader import SourceReader
 from app.services.stream_relay import EngineStreamError, RelayRegistry, relay_registry
 from app.services.tuner_probe_service import tuner_probe_service
@@ -47,7 +48,7 @@ def relay_candidates(tv_channel_id: int) -> List[str]:
     Recordings choose with this same function."""
     db = SessionLocal()
     try:
-        return playback.prefer_recovered_sources(TunerService(db).relay_stream_ids(tv_channel_id))
+        return set_aside_sources.order(TunerService(db).relay_stream_ids(tv_channel_id))
     finally:
         db.close()
 
@@ -60,7 +61,7 @@ def last_resort_candidates(tv_channel_id: int) -> List[str]:
     since unifying them would change which sources the last resort tries."""
     db = SessionLocal()
     try:
-        return playback.prefer_recovered_sources(TunerService(db).stream_ids(tv_channel_id))
+        return set_aside_sources.order(TunerService(db).stream_ids(tv_channel_id))
     finally:
         db.close()
 

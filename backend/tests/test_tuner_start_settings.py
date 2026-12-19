@@ -13,12 +13,13 @@ from unittest.mock import Mock
 
 import pytest
 
+from app.services.set_aside_sources import set_aside_sources
 from app.services.tuner_service import TunerService
 
 
 @pytest.fixture(autouse=True)
 def clean_failures(monkeypatch):
-    monkeypatch.setattr('app.services.tuner_playback_service._failures', __import__('collections').OrderedDict())
+    set_aside_sources.clear()
 
 
 def test_defaults_are_the_previous_constants(db_session):

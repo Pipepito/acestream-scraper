@@ -13,7 +13,6 @@ import contextlib
 import os
 import subprocess
 import time
-from collections import OrderedDict
 from datetime import datetime, timezone
 
 import httpx
@@ -22,6 +21,7 @@ import uvicorn
 from aiohttp import web
 from aiohttp.test_utils import TestServer
 
+from app.services.set_aside_sources import set_aside_sources
 from app.models.models import AcestreamChannel, TVChannel
 from app.repositories.settings_repository import SettingsRepository
 from app.services import tuner_playback_service as playback
@@ -149,7 +149,7 @@ def tuner(alembic_backend_runtime, alembic_db_session, monkeypatch):
     from app.config.settings import get_settings
     from app.services.tuner_network import get_tuner_gate
     outcomes, refreshes = [], []
-    monkeypatch.setattr(playback, '_failures', OrderedDict())
+    set_aside_sources.clear()
     monkeypatch.setattr(playback, '_openings', {})
     monkeypatch.setattr(playback, 'STOP_LINGER_SECONDS', LINGER)
     monkeypatch.setattr(playback, '_outcome_recorder',

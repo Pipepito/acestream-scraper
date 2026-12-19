@@ -97,8 +97,12 @@ const ServerCard: React.FC<ServerCardProps> = ({ server, notify, onEdit, onTest,
   const refresh = useRefreshMediaServer();
   const connect = useConnectMediaServer();
   const action = useRef(false);
-  const attention = SYNC_NEEDS_ATTENTION.includes(server.last_sync_status);
-  const refreshable = canRefresh(server);
+  const sportarr = server.kind === 'sportarr';
+  const connected = sportarr && status ? status.connected : server.connected;
+  const syncStatus = sportarr && status?.error ? 'error'
+    : sportarr && status?.refresh_state === 'pending' ? 'never' : server.last_sync_status;
+  const attention = SYNC_NEEDS_ATTENTION.includes(syncStatus);
+  const refreshable = sportarr ? server.connected : canRefresh(server);
   const channelCount = status?.channel_count ?? null;
 
   const copy = async (_label: string, value: string) => {
@@ -115,7 +119,17 @@ const ServerCard: React.FC<ServerCardProps> = ({ server, notify, onEdit, onTest,
     action.current = true;
     try {
       const result = await refresh.mutateAsync(server.id);
-      notify(() => (result.status === 'ok' ? uiText('{{name}} is refreshing its guide.', { name: server.name }) : result.status === 'manual' ? uiText('Set up the tuner in Plex and rescan the guide. Add an owner token for automatic refresh.') : uiText('The guide refresh failed. Test the connection and check Live TV setup in the media server.')), result.status === 'ok' ? 'success' : 'warning');
+      notify(() => {
+        if (result.status === 'manual') {
+          return uiText('Set up the tuner in Plex and rescan the guide. Add an owner token for automatic refresh.');
+        }
+        if (result.status === 'error') {
+          return uiText('The guide refresh failed. Test the connection and check Live TV setup in the media server.');
+        }
+        return sportarr
+          ? uiText('Sportarr refreshed its channels and guide.')
+          : uiText('{{name}} is refreshing its guide.', { name: server.name });
+      }, result.status === 'ok' ? 'success' : 'warning');
     } catch (err) {
       notify(() => (describeMediaServerError(err)), 'error');
     } finally { action.current = false; }
@@ -173,16 +187,16 @@ const ServerCard: React.FC<ServerCardProps> = ({ server, notify, onEdit, onTest,
         <Chip
           size="small"
           variant="outlined"
-          color={server.connected ? 'success' : 'default'}
-          icon={server.connected ? <CheckCircleOutlineRoundedIcon /> : <ErrorOutlineRoundedIcon />}
-          label={server.connected ? tUi("Connected") : tUi("Not connected")}
+          color={connected ? 'success' : 'default'}
+          icon={connected ? <CheckCircleOutlineRoundedIcon /> : <ErrorOutlineRoundedIcon />}
+          label={connected ? tUi("Connected") : tUi("Not connected")}
         />
         <Chip
           size="small"
           variant="outlined"
           color={attention ? 'warning' : 'default'}
           icon={attention ? <WarningAmberRoundedIcon /> : undefined}
-          label={translateKnown(SYNC_META[server.last_sync_status])}
+          label={translateKnown(SYNC_META[syncStatus])}
         />
       </Stack>
       <Typography variant="body2" color="text.secondary">
@@ -221,7 +235,7 @@ const ServerCard: React.FC<ServerCardProps> = ({ server, notify, onEdit, onTest,
         </Box>
       ) : null}
       <Stack direction="row" spacing={1} alignItems="center" sx={{ mt: 'auto', pt: 1 }}>
-        <Tooltip title={refreshable ? '' : tUi("Add a Plex token to refresh automatically")}>
+        <Tooltip title={refreshable ? '' : sportarr ? tUi('Connect Sportarr first.') : tUi("Add a Plex token to refresh automatically")}>
           <span>
             <Button
               size="small"
@@ -453,7 +467,7 @@ const TunerSettingsBlock: React.FC<{ notify: MediaServerNotify }> = ({ notify })
   );
 };
 
-/** Saved Jellyfin/Plex servers, what they know about our tuner, and the tuner's own settings. */
+/** Saved media servers, what they know about our tuner, and the tuner's own settings. */
 const MediaServersSection: React.FC<MediaServersSectionProps> = ({ notify }) => {
   const tUi = useUiText();
   const { data: servers = [], isLoading, isError, error, refetch } = useMediaServers();
@@ -468,7 +482,9 @@ const MediaServersSection: React.FC<MediaServersSectionProps> = ({ notify }) => 
     const ok = await confirm(() => ({
       title: uiText("Delete {{name}}?", { name: server.name }),
       body:
-        server.kind === 'jellyfin' && server.connected
+        server.kind === 'sportarr' && server.tuner_host_id
+          ? uiText("This also removes the IPTV provider and linked guide from Sportarr. You may lose channel mappings and recording history.")
+          : server.kind === 'jellyfin' && server.connected
           ? uiText("The server is removed from this list. This also removes the tuner and guide provider from Jellyfin.")
           : uiText("The server is removed from this list."),
       confirmLabel: uiText("Delete"),
@@ -484,10 +500,12 @@ const MediaServersSection: React.FC<MediaServersSectionProps> = ({ notify }) => 
   };
 
   const handleDisconnect = async (server: MediaServer) => {
-    if (server.kind === 'jellyfin') {
+    if (server.kind === 'jellyfin' || server.kind === 'sportarr') {
       const ok = await confirm(() => ({
         title: uiText("Disconnect {{name}}?", { name: server.name }),
-        body: uiText("This removes the AceStream tuner and its guide provider from Jellyfin. Jellyfin will re-run Refresh Guide and drop those channels."),
+        body: server.kind === 'sportarr'
+          ? uiText("This also removes the IPTV provider and linked guide from Sportarr. You may lose channel mappings and recording history.")
+          : uiText("This removes the AceStream tuner and its guide provider from Jellyfin. Jellyfin will re-run Refresh Guide and drop those channels."),
         confirmLabel: uiText("Disconnect"),
         danger: true,
       }));
@@ -515,7 +533,7 @@ const MediaServersSection: React.FC<MediaServersSectionProps> = ({ notify }) => 
   return (
     <ContentSection
       title={tUi("Media servers")}
-      description={tUi("Jellyfin and Plex pick up these channels as a tuner with its own guide.")}
+      description={tUi("Share channels and guide data with Jellyfin, Plex or Sportarr.")}
       actions={
         <Button variant="contained" size="small" onClick={() => setAdding(true)}>
           {tUi("Add media server")}</Button>
@@ -534,7 +552,7 @@ const MediaServersSection: React.FC<MediaServersSectionProps> = ({ notify }) => 
       ) : isLoading ? (
         <Typography variant="body2">{tUi("Loading media servers…")}</Typography>
       ) : servers.length === 0 ? (
-        <EmptyState title={tUi("No media servers yet")} description={tUi("Add Jellyfin or Plex to watch these channels there with a full guide.")} />
+        <EmptyState title={tUi("No media servers yet")} description={tUi("Add a media server, then connect it to publish your channels.")} />
       ) : (
         <Grid container spacing={2}>
           {servers.map((server) => (

@@ -7,7 +7,7 @@ import { getErrorMessage } from '../../utils/errorUtils';
 /** How a section reports the outcome of a media-server action. */
 export type MediaServerNotify = (message: string | (() => string), severity: 'success' | 'warning' | 'error') => void;
 
-export const KIND_LABEL: Record<MediaServerKind, string> = { jellyfin: 'Jellyfin', plex: 'Plex' };
+export const KIND_LABEL: Record<MediaServerKind, string> = { jellyfin: 'Jellyfin', plex: 'Plex', sportarr: 'Sportarr' };
 
 /** The chip each sync outcome earns. */
 export const SYNC_META: Record<MediaServerSyncStatus, string> = {

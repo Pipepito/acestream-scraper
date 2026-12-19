@@ -7171,7 +7171,7 @@
                 "type": "null"
               }
             ],
-            "description": "Jellyfin API key or Plex owner token",
+            "description": "Jellyfin or Sportarr API key or Plex owner token",
             "title": "Api Key"
           },
           "auto_refresh": {
@@ -7193,7 +7193,8 @@
           "kind": {
             "enum": [
               "jellyfin",
-              "plex"
+              "plex",
+              "sportarr"
             ],
             "title": "Kind",
             "type": "string"
@@ -7356,7 +7357,8 @@
           "kind": {
             "enum": [
               "jellyfin",
-              "plex"
+              "plex",
+              "sportarr"
             ],
             "title": "Kind",
             "type": "string"
@@ -7564,7 +7566,8 @@
           "kind": {
             "enum": [
               "jellyfin",
-              "plex"
+              "plex",
+              "sportarr"
             ],
             "title": "Kind",
             "type": "string"

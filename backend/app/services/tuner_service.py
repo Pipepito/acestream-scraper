@@ -260,7 +260,10 @@ class TunerService:
         """Changes whenever a media server would have to re-read the lineup."""
         digest = hashlib.sha256()
         for entry in lineup.entries:
-            digest.update(f"channel-v1|{entry.guide_number}|{entry.guide_name}|{entry.tv_channel_id}\n".encode("utf-8"))
+            digest.update((
+                f"channel-v2|{entry.guide_number}|{entry.guide_name}|{entry.tv_channel_id}|"
+                f"{entry.epg_source_id}|{entry.epg_id}|{entry.logo_url}|{entry.category}\n"
+            ).encode("utf-8"))
         return digest.hexdigest()
 
     def guide_fingerprint(self) -> str:
@@ -319,7 +322,7 @@ class TunerService:
         return '\n'.join(lines)
 
     def build_playlist_m3u(self, lineup: Lineup, public_base_url: str) -> str:
-        """M3U for Jellyfin's M3U tuner: tvg-id shares the XMLTV identity, and
+        """M3U for Jellyfin and Sportarr: tvg-id shares the XMLTV identity, and
         every stream URL points at the relay rather than at the engine."""
         from app.services.epg_identity_service import EPGIdentityService
         identities = EPGIdentityService(self.db)

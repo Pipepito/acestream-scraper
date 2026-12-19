@@ -6,11 +6,11 @@ channel through the PVR as always. The request is per device (client IP),
 lasts 30 s from when it was made and covers one opening only: Kodi's HEAD and
 both GETs start with it, a later GET does not.
 """
-from collections import OrderedDict
 from unittest.mock import Mock
 
 import pytest
 
+from app.services.set_aside_sources import EARLY_DEATH, FAILURE, FAILURE_COOLDOWN_SECONDS, NO_DATA, SET_ASIDE_SECONDS, set_aside_sources
 from app.models.models import AcestreamChannel, TVChannel
 
 
@@ -34,7 +34,7 @@ def channel(channel_failing, alembic_client, alembic_db_session, monkeypatch):
     monkeypatch.setenv('TUNER_ALLOWED_NETWORKS', '*')
     get_settings.cache_clear(); get_tuner_gate.cache_clear()
     monkeypatch.setattr(tuner_first_source, '_choices', {})
-    monkeypatch.setattr('app.services.tuner_playback_service._failures', OrderedDict())
+    set_aside_sources.clear()
     tv = TVChannel(name='Deportes Uno', is_active=True)
     other = TVChannel(name='Deportes Dos', is_active=True)
     alembic_db_session.add_all([tv, other]); alembic_db_session.flush()
@@ -138,10 +138,9 @@ def test_automatic_cancels_the_request(alembic_client, channel):
 
 
 def test_a_source_that_failed_a_moment_ago_does_not_go_first(alembic_client, channel):
-    from app.services.tuner_playback_service import record_source_failure
     tv, calls = channel
     _ask(alembic_client, tv.id, 'b' * 40)
-    record_source_failure('b' * 40)
+    set_aside_sources.record('b' * 40, FAILURE)
     alembic_client.get(f'/tuner/channel/{tv.id}.ts')
     assert calls[0]['ids'] == ['a' * 40]
 
@@ -176,8 +175,7 @@ def test_a_chosen_source_that_failed_is_not_first_on_the_next_get(alembic_client
                                                                    monkeypatch):
     """Not even within the moment left for Kodi's second GET, and not
     because of the relay's failure memory: with it off, still not first."""
-    from app.services import tuner_playback_service
-    monkeypatch.setattr(tuner_playback_service, 'FAILURE_COOLDOWN_SECONDS', 0)
+    monkeypatch.setitem(SET_ASIDE_SECONDS, FAILURE, 0)
     tv, calls = channel
     channel_failing.add('b' * 40)
     _ask(alembic_client, tv.id, 'b' * 40)
@@ -201,25 +199,25 @@ def test_kodi_overlapping_gets_share_it_and_then_it_is_spent(monkeypatch):
     assert tuner_first_source.open_channel('10.0.0.9', 7).chosen is None
 
 
-@pytest.mark.parametrize('cooldown', ['EARLY_DEATH_COOLDOWN_SECONDS', 'NO_DATA_COOLDOWN_SECONDS'])
-def test_a_longer_relay_cooldown_does_not_outlast_the_60_seconds(cooldown, monkeypatch):
+@pytest.mark.parametrize('reason', [EARLY_DEATH, NO_DATA])
+def test_a_longer_relay_cooldown_does_not_outlast_the_60_seconds(reason, monkeypatch):
     """The relay keeps some failures behind the others for longer (an early
     death 30 min, no byte at all 10 min). A person's choice is ignored only
     while the failure is under 60 s old, as documented, not for that whole
     time."""
     import time
-    from app.services import tuner_first_source, tuner_playback_service as playback
+    from app.services import tuner_first_source
     monkeypatch.setattr(tuner_first_source, '_choices', {})
-    monkeypatch.setattr(playback, '_failures', OrderedDict())
-    playback.record_source_failure('b' * 40, getattr(playback, cooldown))
+    set_aside_sources.clear()
+    set_aside_sources.record('b' * 40, reason)
     real = time.monotonic
-    monkeypatch.setattr(playback.time, 'monotonic', lambda: real() + 30)
-    assert playback.failed_recently('b' * 40)
+    monkeypatch.setattr(set_aside_sources, '_clock', lambda: real() + 30)
+    assert set_aside_sources.failed_recently('b' * 40)
     tuner_first_source.choose_first_source('10.0.0.9', 7, 'b' * 40)
     assert tuner_first_source.open_channel('10.0.0.9', 7).chosen is None
-    monkeypatch.setattr(playback.time, 'monotonic', lambda: real() + playback.FAILURE_COOLDOWN_SECONDS + 1)
-    assert not playback.failed_recently('b' * 40)
+    monkeypatch.setattr(set_aside_sources, '_clock', lambda: real() + FAILURE_COOLDOWN_SECONDS + 1)
+    assert not set_aside_sources.failed_recently('b' * 40)
     tuner_first_source.choose_first_source('10.0.0.9', 7, 'b' * 40)
     assert tuner_first_source.open_channel('10.0.0.9', 7).chosen == 'b' * 40
     # The relay's own order still keeps it behind the others.
-    assert playback.prefer_recovered_sources(['b' * 40, 'a' * 40]) == ['a' * 40, 'b' * 40]
+    assert set_aside_sources.order(['b' * 40, 'a' * 40]) == ['a' * 40, 'b' * 40]

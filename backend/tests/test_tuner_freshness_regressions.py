@@ -1,10 +1,10 @@
 """Freshness ranking through persisted data and the streaming route."""
-from collections import OrderedDict
 from datetime import datetime, timedelta, timezone
 from unittest.mock import Mock
 
 import pytest
 
+from app.services.set_aside_sources import FAILURE, set_aside_sources
 from app.models.models import AcestreamChannel, TVChannel
 from app.services import tuner_service
 from app.services.tuner_service import TunerService
@@ -19,7 +19,7 @@ def fixed_clock(monkeypatch):
         def now(cls, tz=None):
             return NOW if tz else NOW.replace(tzinfo=None)
     monkeypatch.setattr(tuner_service, "datetime", Clock)
-    monkeypatch.setattr("app.services.tuner_playback_service._failures", OrderedDict())
+    set_aside_sources.clear()
 
 
 @pytest.fixture
@@ -85,10 +85,9 @@ def test_recent_unknown_remains_eligible_but_inactive_invalid_and_duplicates_do_
 
 def test_recent_relay_failure_still_overrides_freshness(alembic_db_session):
     from app.services.channel_session import relay_candidates
-    from app.services.tuner_playback_service import record_source_failure
     tv = seed(alembic_db_session, [("a", True, NOW, 100),
                                    ("b", True, NOW - timedelta(days=1), 1)])
-    record_source_failure("a" * 40)
+    set_aside_sources.record("a" * 40, FAILURE)
     assert relay_candidates(tv.id) == ["b" * 40, "a" * 40]
 
 

@@ -5,8 +5,9 @@ The production image cross-compiles Kubo v0.43.2 from upstream commit
 verified by `docker/scripts/install-ipfs.sh`. The build uses Go 1.27.5 and the reviewed
 `go.mod`/`go.sum` here. It identifies itself as a security rebuild.
 
-The locks retain upstream's x/net 0.63.0 and x/crypto 0.59.0 and carry forward
-the project's updates to go-jose 4.1.6 and gRPC 1.83.2. Image builds
+Compared with upstream, the module locks select go-jose 4.1.6, gRPC 1.83.2,
+klauspost/compress 1.20.2, x/net 0.64.0, x/crypto 0.60.0 and OpenTelemetry
+SDK and trace 1.47.0. Image builds
 verify module checksums and compile with `-mod=readonly` and `GOTOOLCHAIN=local`.
 They do not resolve `latest` or rewrite these locks. AMD64 and ARM64 use the same
 source and locks; ARMv7 keeps its documented external-gateway requirement.

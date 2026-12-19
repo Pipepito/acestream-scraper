@@ -1,5 +1,6 @@
 /** Operational summaries use saved result fields; they never reinterpret failure counts as offline. */
 export const jobEnglish = {
+  acestream_restart: 'Restart AceStream engine', acexy_restart: 'Restart Acexy proxy',
   url_scraping: 'Scrape sources', epg_refresh: 'Refresh EPG', epg_program_cleanup: 'Purge old programmes',
   channel_status: 'Check stream status', channel_cleanup: 'Remove stale channels', offline_stream_cleanup: 'Remove long-offline streams',
   activity_log_cleanup: 'Clean activity log', media_server_sync: 'Sync media servers', v1_epg_programs_migration: 'Migrate v1 EPG programmes',

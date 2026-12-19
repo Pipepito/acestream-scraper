@@ -44,7 +44,7 @@ def _make_stream(db_session, name, tv_channel_id=None, is_online=True,
     from app.models.models import AcestreamChannel
 
     channel = AcestreamChannel(
-        id=str(uuid.uuid4()),
+        id=uuid.uuid4().hex + "12345678",
         name=name,
         group=group,
         logo=logo,
@@ -380,3 +380,27 @@ def test_relay_channel_goes_through_the_relay_even_when_an_http_source_ranks_fir
     assert f'http://scraper.test/tuner/channel/{tv.id}.ts' in lines
     assert 'https://cdn.example.com/canal/master.m3u8' in lines or any('/live/url%3A' + 'b' * 40 in line for line in lines)
     assert f'http://scraper.test/tuner/stream/{ace.id}.ts' in lines
+
+
+def test_stable_playlist_and_lineup_publish_same_sources(client, db_session, seed_tv_channels):
+    from app.services.tuner_service import TunerService
+
+    tv = seed_tv_channels[0]
+    tv.logo_url = None
+    hidden = _make_stream(db_session, 'Hidden', tv.id, logo='hidden.png')
+    hidden.is_active = False
+    invalid = _make_stream(db_session, 'Invalid', tv.id, logo='invalid.png')
+    invalid.id = 'invalid'
+    db_session.commit()
+    tuner = TunerService(db_session)
+    params = {'base_url': 'https://scraper.test/tuner/channel/{tv_channel_id}.ts'}
+    path = '/api/v1/playlists/m3u'
+    assert not tuner.build_lineup().entries
+    assert '#EXTINF' not in client.get(path, params=params).text
+    _make_stream(db_session, 'Offline', tv.id, is_online=False, logo='fallback.png')
+    assert tuner.build_lineup().entries[0].logo_url == 'fallback.png'
+    assert 'tvg-logo="fallback.png"' in client.get(path, params=params).text
+    tuner.update_settings(only_online=True)
+    assert not tuner.build_lineup().entries
+    assert '#EXTINF' not in client.get(path, params=params).text
+    assert 'fallback.png' in client.get(path, params={**params, 'only_online': 'false'}).text

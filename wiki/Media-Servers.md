@@ -148,6 +148,8 @@ curl -s -o /dev/null -w '%{http_code}\n' http://192.168.1.10:8000/tuner/discover
 
 ## Channels with several streams
 
+Stable TV-channel M3U links and the tuner lineup use the same active, supported sources and the same fallback logo. Both inherit the tuner’s **Only online** and **Hide unusable** settings. Only online keeps a channel when any eligible source qualifies. Explicit playlist filters still narrow the export, including individual source entries. Search, groups and favorites remain playlist options. The tuner channel limit and automatic numbering apply only to the lineup.
+
 Jellyfin and Plex receive one stable URL per TV channel:
 `/tuner/channel/<tv-channel-id>.ts`. The HDHomeRun lineup and tuner M3U both use
 this URL. Refresh the media server's guide once after upgrading so it picks up

@@ -67,10 +67,11 @@ def test_clock_schedule_survives_restart_and_interval_changes():
 
 
 def test_schedule_api_roundtrip_and_validation(client):
-    payload = {'timezone': 'Europe/Madrid', 'url_scraping': '03:15', 'epg_refresh': '02:00', 'channel_status': '03:30', 'offline_stream_cleanup': '04:00'}
+    payload = {'timezone': 'Europe/Madrid', 'url_scraping': '03:15', 'epg_refresh': '02:00', 'channel_status': '03:30', 'offline_stream_cleanup': '04:00',
+               'acestream_restart_minutes': 120, 'acexy_restart_minutes': 60}
     assert client.put('/api/v1/config/schedule-anchors', json=payload).status_code == 200
     assert client.get('/api/v1/config/schedule-anchors').json() == payload
-    for key, value in [('timezone', 'Invalid/Zone'), ('url_scraping', '25:00'), ('channel_status', '3:00')]:
+    for key, value in [('acestream_restart_minutes', 0), ('acexy_restart_minutes', 10081), ('timezone', 'Invalid/Zone'), ('url_scraping', '25:00'), ('channel_status', '3:00')]:
         assert client.put('/api/v1/config/schedule-anchors', json={**payload, key: value}).status_code == 422
     assert client.get('/api/v1/config/schedule-anchors').json() == payload
 
@@ -208,3 +209,41 @@ def test_lock_retries_are_bounded(db_session, monkeypatch):
         repository.update_channel_status('a' * 40, False)
     assert len(attempts) == 3
     assert db_session.is_active
+
+
+def test_restart_jobs_are_independent_and_opt_in():
+    service = TaskService()
+    service.start()
+    try:
+        service.configure_schedule(ScheduleAnchors())
+        assert not service.scheduler.get_jobs()
+        service.configure_schedule(ScheduleAnchors(acestream_restart_minutes=30, acexy_restart_minutes=60))
+        assert service.scheduler.get_job('acestream_restart').trigger.interval.total_seconds() == 1800
+        service.configure_schedule(ScheduleAnchors(acexy_restart_minutes=15))
+        assert service.scheduler.get_job('acestream_restart') is None
+        assert service.scheduler.get_job('acexy_restart').trigger.interval.total_seconds() == 900
+    finally:
+        service.shutdown()
+
+
+def test_restart_respects_manual_stop_activity_and_stale_jobs(monkeypatch, tmp_path):
+    from app.tasks import service_restart as task
+    from app.services.system_services_service import SystemServicesService
+    monkeypatch.setenv('SUPERVISOR_RUN_DIR', str(tmp_path))
+    monkeypatch.setenv('ENABLE_ACESTREAM_ENGINE', 'true')
+    monkeypatch.setattr(task, 'load_schedule_anchors', lambda: ScheduleAnchors(acestream_restart_minutes=10))
+    monkeypatch.setattr(SystemServicesService, '_pid_alive', staticmethod(lambda _: True))
+    monkeypatch.setattr(task.viewing, 'watching', lambda: 'recording')
+    assert task.restart_if_idle('acestream', 10)['status'] == 'deferred'
+    monkeypatch.setattr(task.viewing, 'watching', lambda: None)
+    assert task.restart_if_idle('acestream', 15)['status'] == 'disabled'
+    assert task.restart_if_idle('acestream', 10)['status'] == 'skipped'
+    for suffix in ('supervisor', 'pid'):
+        (tmp_path / f'acestream.{suffix}').write_text('123')
+    command = tmp_path / 'acestream.command'
+    command.write_text('stop')
+    assert task.restart_if_idle('acestream', 10)['status'] == 'skipped'
+    assert command.read_text() == 'stop'
+    command.unlink()
+    assert task.restart_if_idle('acestream', 10)['success']
+    assert command.read_text() == 'restart'

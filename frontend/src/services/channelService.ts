@@ -238,6 +238,11 @@ const acestreamChannelService = {
   /**
    * Bulk delete channels
    */
+  matchingIds: async (filters: AcestreamChannelFilters): Promise<string[]> => {
+    const { data } = await apiClient.get<string[]>('/v1/acestream-channels/matching-ids', { params: filters });
+    return data;
+  },
+
   bulkDeleteAcestreamChannels: async (ids: string[]): Promise<void> => {
     await apiClient.post('/v1/acestream-channels/bulk_delete', { acestreamchannel_ids: ids });
   },

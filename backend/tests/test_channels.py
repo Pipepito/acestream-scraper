@@ -344,3 +344,19 @@ def test_retired_manual_status_is_not_exposed(monkeypatch):
     monkeypatch.setattr(service._task_service, 'get_task_states', lambda: {'manual_channel_status': {}, 'channel_status': {}})
     monkeypatch.setattr(service._task_service, 'get_task_state', lambda name: {})
     assert [s.task_name for s in service.get_all_statuses()] == ['channel_status']
+
+
+def test_filtered_bulk_delete_across_pages_uses_confirmed_snapshot(client, db_session):
+    from app.models.models import AcestreamChannel
+    path = '/api/v1/acestream-channels'
+    db_session.add_all([AcestreamChannel(id=f'{i:040x}', name=f'News {i}', group='News',
+                                        is_active=False) for i in range(501)])
+    db_session.add(AcestreamChannel(id='f' * 40, name='Sports', group='Sports'))
+    db_session.commit()
+    params = {'group': 'News', 'is_active': 'false'}
+    ids = client.get(path + '/matching-ids', params=params).json()
+    assert len(ids) == client.get(path + '/', params=params).json()['total'] == 501
+    db_session.add(AcestreamChannel(id='a' * 40, name='New arrival', group='News', is_active=False))
+    db_session.commit()
+    assert client.post(path + '/bulk_delete', json={'acestreamchannel_ids': ids}).status_code == 204
+    assert set(client.get(path + '/matching-ids').json()) == {'f' * 40, 'a' * 40}

@@ -406,6 +406,24 @@ class SystemServicesService:
             temporary.unlink(missing_ok=True)
         return {"name": name, "success": True, "message": f"{label} {action} requested."}
 
+    def scheduled_restart(self, name: str) -> Dict[str, object]:
+        if name == "acexy" and _flag("ENABLE_ACEXY"):
+            return self.restart(name)
+        if (name != "acestream" or not _flag("ENABLE_ACESTREAM_ENGINE")
+                or not self.engine_supervised() or not self.process_info(name).alive):
+            raise ServiceNotManagedError(name)
+        # A manual command takes precedence. Publish without replacing a pending Stop.
+        with tempfile.NamedTemporaryFile(mode="w", dir=self.run_dir) as request:
+            request.write("restart")
+            request.flush()
+            if any((self.run_dir / f"{name}.{suffix}").exists() for suffix in ("processing", "stopped")):
+                raise ServiceNotManagedError(name)
+            try:
+                os.link(request.name, self.run_dir / f"{name}.command")
+            except FileExistsError as exc:
+                raise ServiceNotManagedError(name) from exc
+        return {"name": name, "success": True, "message": "AceStream restart requested."}
+
     # ---------- restart ----------
     def restart(self, name: str) -> Dict[str, object]:
         if name not in SERVICE_NAMES:

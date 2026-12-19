@@ -3,7 +3,7 @@ import { useUiText } from '../i18n/useUiText';
 import { normalizeApiError } from '../services/apiErrors';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, Snackbar, Stack, useMediaQuery, useTheme } from '@mui/material';
-import { Add, FileDownload, Refresh } from '@mui/icons-material';
+import { Add, DeleteOutline, FileDownload, Refresh } from '@mui/icons-material';
 import type { GridSortModel } from '@mui/x-data-grid';
 import { useNavigate } from 'react-router-dom';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -69,6 +69,7 @@ const AcestreamChannels: React.FC = () => {
   const [playOnTarget, setPlayOnTarget] = useState<{ contentId: string; title: string } | null>(null);
 
   const {
+    isPlaceholderData,
     data: channelsData = { items: [], total: 0 },
     isLoading,
     refetch,
@@ -279,7 +280,38 @@ const AcestreamChannels: React.FC = () => {
   const handleBulkDelete = async (ids: string[] = selectedIds) => {
     await acestreamChannelService.bulkDeleteAcestreamChannels(ids);
     setSelectedIds([]);
-    refetch();
+    for (const key of ['acestream-channels', 'channel-sources', 'tvChannels', 'tvChannel', 'tvChannelAcestreams']) {
+      void queryClient.invalidateQueries({ queryKey: [key] });
+    }
+  };
+
+  const [deleting, setDeleting] = useState(false);
+  const deleteMatching = async () => {
+    setDeleting(true);
+    setError(null);
+    try {
+      const ids = await acestreamChannelService.matchingIds(filters);
+      if (!ids.length || ids.length !== totalCount) {
+        setError(uiText('The channel list changed. Refresh and try again.'));
+        void refetch();
+        return;
+      }
+      const total = ids.length;
+      const ok = await confirm(() => ({
+        title: filtered ? uiText('Delete all {{total}} matching streams?', { total }) : uiText('Delete all {{total}} streams?', { total }),
+        body: uiText('This removes streams across every page. TV channels and saved sources remain. Scraping can add streams again.'),
+        confirmLabel: uiText('Delete'),
+        danger: true,
+      }));
+      if (!ok) return;
+      await handleBulkDelete(ids);
+      setPage(0);
+      setNotice({ message: () => uiText('Deleted {{total}} streams.', { total }) });
+    } catch (err) {
+      setError(getErrorMessage(err));
+    } finally {
+      setDeleting(false);
+    }
   };
 
   const handleBulkActivate = async (active: boolean) => {
@@ -347,6 +379,9 @@ const AcestreamChannels: React.FC = () => {
         overflowActions={[
           { label: uiText("Refresh"), icon: <Refresh fontSize="small" />, onClick: () => void refetch() },
           { label: checkingAll ? uiText("Requesting…") : uiText("Run status check now"), onClick: () => void handleCheckAllStatuses(), disabled: checkingAll },
+          { label: filtered ? uiText("Delete all matching") : uiText("Delete all streams"), danger: true,
+            icon: <DeleteOutline fontSize="small" />, onClick: () => void deleteMatching(),
+            disabled: deleting || isPlaceholderData || Boolean(fetchError) || !totalCount },
           { label: uiText("Export CSV"), icon: <FileDownload fontSize="small" />, onClick: () => void handleExportCSV() },
         ]}
       />

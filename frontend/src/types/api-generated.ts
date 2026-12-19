@@ -236,6 +236,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/acestream-channels/matching-ids": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Matching Channel Ids
+         * @description Snapshot the filtered inventory before confirming a cross-page deletion.
+         */
+        get: operations["matching_channel_ids_api_v1_acestream_channels_matching_ids_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/acestream-channels/sources": {
         parameters: {
             query?: never;
@@ -1055,6 +1075,26 @@ export interface paths {
          * @description Get unique channel groups.
          */
         get: operations["get_channel_groups_api_v1_channels_groups_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channels/matching-ids": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Matching Channel Ids
+         * @description Snapshot the filtered inventory before confirming a cross-page deletion.
+         */
+        get: operations["matching_channel_ids_api_v1_channels_matching_ids_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2708,7 +2748,7 @@ export interface paths {
          *
          *     - **search**: Optional search term for channel names
          *     - **group**: Optional specific group to filter by
-         *     - **only_online**: Whether to include only online channels (default: True)
+         *     - **only_online**: Whether to include only online channels (defaults to tuner settings for stable links, true otherwise)
          *     - **include_groups**: Groups to include; repeat the parameter per group (a comma list also works)
          *     - **exclude_groups**: Groups to exclude; repeat the parameter per group (a comma list also works)
          *     - **refresh**: Trigger a background rescrape of all enabled URLs
@@ -9173,9 +9213,13 @@ export interface components {
         };
         /**
          * ScheduleAnchors
-         * @description Optional clock anchors for the existing repeat intervals.
+         * @description Maintenance clock anchors and opt-in bundled service restart intervals.
          */
         ScheduleAnchors: {
+            /** Acestream Restart Minutes */
+            acestream_restart_minutes?: number | null;
+            /** Acexy Restart Minutes */
+            acexy_restart_minutes?: number | null;
             /** Channel Status */
             channel_status?: string | null;
             /** Epg Refresh */
@@ -11233,7 +11277,7 @@ export interface operations {
             query?: {
                 search?: string | null;
                 group?: string | null;
-                only_online?: boolean;
+                only_online?: boolean | null;
                 include_unassigned?: boolean | null;
                 per_source?: boolean;
                 hide_unusable?: boolean | null;
@@ -11532,6 +11576,41 @@ export interface operations {
             404: components["responses"]["ApplicationProblem404"];
             409: components["responses"]["ApplicationProblem409"];
             422: components["responses"]["ApplicationProblem422"];
+            500: components["responses"]["ApplicationProblem500"];
+            503: components["responses"]["ApplicationProblem503"];
+        };
+    };
+    matching_channel_ids_api_v1_acestream_channels_matching_ids_get: {
+        parameters: {
+            query?: {
+                search?: string | null;
+                group?: string | null;
+                is_active?: boolean | null;
+                is_online?: boolean | null;
+                assigned?: boolean | null;
+                source_url?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string[];
+                };
+            };
+            400: components["responses"]["ApplicationProblem400"];
+            401: components["responses"]["ApplicationProblem401"];
+            403: components["responses"]["ApplicationProblem403"];
+            404: components["responses"]["ApplicationProblem404"];
+            409: components["responses"]["ApplicationProblem409"];
+            422: components["responses"]["ApplicationProblem422Validation"];
             500: components["responses"]["ApplicationProblem500"];
             503: components["responses"]["ApplicationProblem503"];
         };
@@ -13418,6 +13497,41 @@ export interface operations {
             404: components["responses"]["ApplicationProblem404"];
             409: components["responses"]["ApplicationProblem409"];
             422: components["responses"]["ApplicationProblem422"];
+            500: components["responses"]["ApplicationProblem500"];
+            503: components["responses"]["ApplicationProblem503"];
+        };
+    };
+    matching_channel_ids_api_v1_channels_matching_ids_get: {
+        parameters: {
+            query?: {
+                search?: string | null;
+                group?: string | null;
+                is_active?: boolean | null;
+                is_online?: boolean | null;
+                assigned?: boolean | null;
+                source_url?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string[];
+                };
+            };
+            400: components["responses"]["ApplicationProblem400"];
+            401: components["responses"]["ApplicationProblem401"];
+            403: components["responses"]["ApplicationProblem403"];
+            404: components["responses"]["ApplicationProblem404"];
+            409: components["responses"]["ApplicationProblem409"];
+            422: components["responses"]["ApplicationProblem422Validation"];
             500: components["responses"]["ApplicationProblem500"];
             503: components["responses"]["ApplicationProblem503"];
         };
@@ -17335,7 +17449,7 @@ export interface operations {
             query?: {
                 search?: string | null;
                 group?: string | null;
-                only_online?: boolean;
+                only_online?: boolean | null;
                 /** @description Append unassigned streams at the end; defaults off for TV relay formats, on for stream formats. */
                 include_unassigned?: boolean | null;
                 /** @description TV relay formats: list each source under its channel, to switch by hand. */
@@ -17385,7 +17499,7 @@ export interface operations {
             query?: {
                 search?: string | null;
                 group?: string | null;
-                only_online?: boolean;
+                only_online?: boolean | null;
                 /** @description Append unassigned streams at the end; defaults off for TV relay formats, on for stream formats. */
                 include_unassigned?: boolean | null;
                 /** @description TV relay formats: list each source under its channel, to switch by hand. */
@@ -22262,7 +22376,7 @@ export interface operations {
             query?: {
                 search?: string | null;
                 group?: string | null;
-                only_online?: boolean;
+                only_online?: boolean | null;
                 include_unassigned?: boolean | null;
                 per_source?: boolean;
                 hide_unusable?: boolean | null;
@@ -22304,7 +22418,7 @@ export interface operations {
             query?: {
                 search?: string | null;
                 group?: string | null;
-                only_online?: boolean;
+                only_online?: boolean | null;
                 include_unassigned?: boolean | null;
                 per_source?: boolean;
                 hide_unusable?: boolean | null;

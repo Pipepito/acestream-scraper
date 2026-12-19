@@ -1,5 +1,6 @@
 import type { jobEnglish } from './jobs-en';
 export const jobSpanish: Record<keyof typeof jobEnglish, string> = {
+  acestream_restart: 'Reiniciar el motor AceStream', acexy_restart: 'Reiniciar el proxy Acexy',
   url_scraping: 'Buscar canales en las fuentes', epg_refresh: 'Actualizar la guía', epg_program_cleanup: 'Borrar programas antiguos',
   channel_status: 'Comprobar las emisiones', channel_cleanup: 'Eliminar canales obsoletos', offline_stream_cleanup: 'Eliminar emisiones sin señal desde hace tiempo',
   activity_log_cleanup: 'Limpiar el registro de actividad', media_server_sync: 'Sincronizar servidores multimedia', v1_epg_programs_migration: 'Migrar programas de la guía v1',

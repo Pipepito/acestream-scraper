@@ -154,7 +154,9 @@ class CheckEngineConfigResponse(CheckEngineConfig):
 
 
 class ScheduleAnchors(BaseModel):
-    """Optional clock anchors for the existing repeat intervals."""
+    """Maintenance clock anchors and opt-in bundled service restart intervals."""
+    acestream_restart_minutes: Optional[int] = Field(None, strict=True, ge=1, le=10080)
+    acexy_restart_minutes: Optional[int] = Field(None, strict=True, ge=1, le=10080)
     timezone: str = Field("UTC", description="IANA timezone used to interpret start times")
     url_scraping: Optional[str] = Field(None, pattern=r"^([01]\d|2[0-3]):[0-5]\d$", description="HH:MM anchor; null retains startup-relative scheduling")
     epg_refresh: Optional[str] = Field(None, pattern=r"^([01]\d|2[0-3]):[0-5]\d$")

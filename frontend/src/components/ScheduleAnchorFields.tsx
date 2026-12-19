@@ -38,8 +38,18 @@ export default function ScheduleAnchorFields() {
     <Stack direction={{ xs: 'column', md: 'row' }} spacing={2}>
       {jobs.map(([key, label]) => <TextField key={key} label={tUi(label)} type="time" size="small" value={config[key] ?? ''} disabled={save.isPending} InputLabelProps={{ shrink: true }} onChange={event => change({ [key]: event.target.value || null })} sx={theme => ({ flex: 1, colorScheme: theme.palette.mode })} />)}
     </Stack>
+    <Typography variant="subtitle2" component="h3">{tUi("Automatic restarts")}</Typography>
+    <Typography variant="body2" color="text.secondary">{tUi("Bundled services only. Leave blank to disable. Enter 1–10080 minutes. Restarts skip active playback and recordings managed by this app. External players may disconnect.")}</Typography>
+    <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+      {(['acestream_restart_minutes', 'acexy_restart_minutes'] as const).map(key => (
+        <TextField key={key} fullWidth size="small" type="number" disabled={save.isPending}
+          label={key === 'acestream_restart_minutes' ? tUi("AceStream engine (minutes)") : tUi("Acexy proxy (minutes)")}
+          inputProps={{ min: 1, max: 10080, step: 1 }} value={config[key] ?? ''}
+          onChange={event => change({ [key]: event.target.value ? Number(event.target.value) : null })} />
+      ))}
+    </Stack>
     {save.isError && <Alert severity="error">{getErrorMessage(save.error)}</Alert>}
-    {save.isSuccess && <Alert severity="success">{tUi("Schedule start times saved.")}</Alert>}
-    <Button type="submit" variant="outlined" disabled={!draft || save.isPending} sx={{ alignSelf: 'flex-start' }}>{save.isPending ? tUi("Saving…") : tUi("Save start times")}</Button>
+    {save.isSuccess && <Alert severity="success">{tUi("Schedule saved.")}</Alert>}
+    <Button type="submit" variant="outlined" disabled={!draft || save.isPending} sx={{ alignSelf: 'flex-start' }}>{save.isPending ? tUi("Saving…") : tUi("Save schedule")}</Button>
   </Stack>;
 }

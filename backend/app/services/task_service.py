@@ -139,6 +139,16 @@ class TaskService:
             name: getattr(schedule, name)
             for name in ("url_scraping", "epg_refresh", "channel_status", "offline_stream_cleanup")
         }
+        from app.tasks.service_restart import restart_if_idle
+        for service in ("acestream", "acexy"):
+            job_id = f"{service}_restart"
+            minutes = getattr(schedule, f"{job_id}_minutes")
+            job = self.scheduler.get_job(job_id)
+            if minutes is None:
+                if job is not None:
+                    self.remove_task(job_id)
+            elif job is None or self._interval_seconds.get(job_id) != minutes * 60:
+                self.add_interval_task(restart_if_idle, minutes * 60, job_id, args=[service, minutes])
         self._schedule_timezone = schedule.timezone
         for name in self._schedule_anchors:
             job = self.scheduler.get_job(name)

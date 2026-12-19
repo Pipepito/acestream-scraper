@@ -100,8 +100,24 @@ async def get_channel_groups(db: Session = Depends(get_db)):
     return sorted(groups)
 
 
+@router.get("/matching-ids", response_model=List[str])
+def matching_channel_ids(
+    search: Optional[str] = None,
+    group: Optional[str] = None,
+    is_active: Optional[bool] = None,
+    is_online: Optional[bool] = None,
+    assigned: Optional[bool] = None,
+    source_url: Optional[str] = None,
+    db: Session = Depends(get_db),
+):
+    """Snapshot the filtered inventory before confirming a cross-page deletion."""
+    return AcestreamChannelService(db).matching_ids(
+        search=search, group=group, is_active=is_active, is_online=is_online,
+        assigned=assigned, source_url=source_url)
+
+
 @router.post("/bulk_delete", status_code=status.HTTP_204_NO_CONTENT)
-async def bulk_delete_acestream_channels(
+def bulk_delete_acestream_channels(
     acestreamchannel_ids: List[str] = Body(..., embed=True),
     db: Session = Depends(get_db)
 ):

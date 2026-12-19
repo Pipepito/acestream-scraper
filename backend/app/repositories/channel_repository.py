@@ -579,12 +579,13 @@ class ChannelRepository:
         """
         if not channel_ids:
             return False
-        self.remove_search_memberships(channel_ids)
-        deleted = (
-            self.db.query(AcestreamChannel)
-            .filter(AcestreamChannel.id.in_(channel_ids))
-            .delete(synchronize_session=False)
-        )
+        deleted = 0
+        for start in range(0, len(channel_ids), 500):
+            batch = channel_ids[start:start + 500]
+            self.remove_search_memberships(batch)
+            deleted += self.db.query(AcestreamChannel).filter(
+                AcestreamChannel.id.in_(batch)
+            ).delete(synchronize_session=False)
         self.db.commit()
         return deleted > 0
 
@@ -859,7 +860,8 @@ class ChannelRepository:
                                       is_active: Optional[bool] = None,
                                       is_online: Optional[bool] = None,
                                       assigned: Optional[bool] = None,
-                                      source_url: Optional[str] = None):
+                                      source_url: Optional[str] = None,
+                                      ids_only: bool = False):
         """
         Get paginated channels and total count for current filter
         """
@@ -893,6 +895,8 @@ class ChannelRepository:
                            if entry.get('imported') and entry.get('channel_id')]
                     predicate = or_(predicate, AcestreamChannel.id.in_(ids))
             query = query.filter(predicate)
+        if ids_only:
+            return [row.id for row in query.with_entities(AcestreamChannel.id)]
         total = query.count()
         items = query.order_by(AcestreamChannel.name, AcestreamChannel.id).offset(skip).limit(limit).all()
         return items, total

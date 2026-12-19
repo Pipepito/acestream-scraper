@@ -31,10 +31,12 @@ for (const mode of ['light', 'dark']) {
     await page.getByLabel('Scrape sources start time').fill('03:15');
     await page.getByLabel('EPG refresh start time').fill('02:00');
     await page.getByLabel('Stream checks start time').fill('03:30');
-    await page.getByRole('button', { name: 'Save start times' }).click();
-    await expect(page.getByText('Schedule start times saved.')).toBeVisible();
-    expect(anchors).toEqual({ timezone: 'Europe/Madrid', url_scraping: '03:15', epg_refresh: '02:00', channel_status: '03:30' });
+    await page.getByLabel('Acexy proxy (minutes)').fill('120');
+    await page.getByRole('button', { name: 'Save schedule' }).click();
+    await expect(page.getByText('Schedule saved.')).toBeVisible();
+    expect(anchors).toEqual({ timezone: 'Europe/Madrid', url_scraping: '03:15', epg_refresh: '02:00', channel_status: '03:30', acexy_restart_minutes: 120 });
     await page.reload();
+    await expect(page.getByLabel('Acexy proxy (minutes)')).toHaveValue('120');
     await expect(page.getByLabel('Scrape sources start time')).toHaveValue('03:15');
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.screenshot({ path: test.info().outputPath(`schedule-${mode}.png`), fullPage: true });

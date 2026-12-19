@@ -281,8 +281,13 @@ docker run --rm -p 0.0.0.0:8000:8000 \
 ```
 
 Select the engine by image tag. The planned development tag is
-`develop-scraper-outpace`. The Outpace flavor includes the upstream 0.9.0 binary
-for amd64, arm64 and ARMv7. Scraper talks directly to playback on 6878 and the
+`develop-scraper-outpace`. Every flavor includes the upstream Outpace 1.5.1
+CLI and license on amd64, arm64 and ARMv7. Check the installed version with
+`docker exec <container> outpace --version`. Only `scraper-outpace` configures
+Outpace as the supervised engine. Other flavors keep their original engine
+selection and startup defaults.
+
+In the Outpace flavor the scraper talks directly to playback on 6878 and the
 optional checker on loopback port 6880. Both processes have separate identities,
 storage and peer listeners. Keep the engine HTTP API private. To allow incoming
 playback peers, publish TCP port 8621. On an existing installation, review the
@@ -293,11 +298,25 @@ the web player, tuner and recorder. Playback defaults to a three-second prebuffe
 target with a five-second prebuffer deadline so the tuner can start within its
 own timeout. The checker samples media immediately. Source availability still
 depends on the peers.
-Outpace has no catalogue search endpoint and cannot resolve a search infohash to
+Catalogue search is off by default. Outpace cannot resolve a search infohash to
 a content ID. Manual additions, source imports and searching your saved channels
 remain available. Premium and encrypted streams are outside the supported scope.
-See the [upstream API compatibility table](https://github.com/jamezrin/outpace/blob/v0.9.0/docs/protocol/compat-matrix.md)
-and [source and license](https://github.com/jamezrin/outpace/tree/v0.9.0).
+See the [upstream API compatibility table](https://github.com/outpace-stream/outpace-engine/blob/v1.5.1/docs/protocol/compat-matrix.md)
+and [source and license](https://github.com/outpace-stream/outpace-engine/tree/v1.5.1).
+
+To test the binary with the bundled video sample on a disposable container,
+use local bootstrap peers and disable external networking. The test completes
+first-run setup without accounts and restarts the checker. Never use it on a
+persistent installation.
+
+```bash
+docker run -d --rm --network none --name outpace-smoke \
+  -e ENABLE_ACESTREAM_CHECK_ENGINE=true \
+  -e OUTPACE_ACE_PEERS=127.0.0.1:8621,127.0.0.1:8622 scraper:outpace
+# Once the container is healthy
+docker exec -i outpace-smoke python - < docker/testdata/outpace_acceptance.py
+docker stop outpace-smoke
+```
 
 ## Basic Docker Commands
 
@@ -458,7 +477,7 @@ docker run -d \
 - Port overrides: `IPFS_SWARM_PORT` (default `4001`), `IPFS_API_PORT` (default `5001`), `IPFS_GATEWAY_PORT` (default `8081`; `8080` is taken by Acexy in-container). The entrypoint re-applies these to the IPFS config on every boot.
 - Once running, add sources as `ipfs://<cid>/path/list.m3u` (or `ipns://<name>/...`) in the Scraper page — they are fetched through the embedded gateway. A bare `ipfs://<cid>` whose content is an M3U playlist also works; the scraper detects the playlist by content.
 
-Bundled Kubo is a security rebuild of v0.43.1 from checksum-verified upstream
+Bundled Kubo is a security rebuild of v0.43.2 from checksum-verified upstream
 source, using a patched Go toolchain and reviewed dependency locks. See
 [`docker/ipfs/README.md`](../docker/ipfs/README.md) for provenance. Upstream provides no ARMv7 binary; that platform still needs an external
 IPFS gateway. Existing persistent IPFS repositories are retained on upgrade.

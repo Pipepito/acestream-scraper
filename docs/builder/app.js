@@ -494,7 +494,7 @@
       const input = el('input', { type: 'radio', name: 'platform', value: p.id, checked: p.id === state.platform });
       input.addEventListener('change', () => { state.platform = p.id; update(); });
       const chips = [];
-      if (selectedFlavor.features.includes('outpace')) chips.push(el('span', { class: 'chip', text: 'Outpace 0.9.0' }));
+      chips.push(el('span', { class: 'chip', text: `Outpace ${data.outpaceVersion}${selectedFlavor.features.includes('outpace') ? '' : ' CLI'}` }));
       if (imageHasEngine) chips.push(el('span', { class: 'chip', text: p.engine }));
       if (imageHasEngine && p.engineSupport === 'experimental') chips.push(el('span', { class: 'chip chip-warm', text: 'Engine: experimental' }));
       if (p.warpAvailable) chips.push(el('span', { class: 'chip', text: 'WARP' }));
@@ -552,7 +552,7 @@
     const list = el('div', { class: 'toggle-list' });
     if (d.imageHasEngine) {
       list.append(toggleRow('engine', d.outpace ? 'Run Outpace in this container' : 'Run the AceStream engine in this container',
-        `Starts the bundled engine (${d.outpace ? 'Outpace 0.9.0' : d.platform.engine}). Turn off if you already run an engine elsewhere.`,
+        `Starts the bundled engine (${d.outpace ? 'Outpace ' + data.outpaceVersion : d.platform.engine}). Turn off if you already run an engine elsewhere.`,
         state.engine, (v) => { state.engine = v; }));
     }
     if (d.imageHasAcexy) {

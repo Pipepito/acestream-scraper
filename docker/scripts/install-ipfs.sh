@@ -3,9 +3,9 @@
 # Runs on BUILDPLATFORM; only the resulting static binary is shipped.
 set -euo pipefail
 
-KUBO_VERSION="${KUBO_VERSION:-v0.43.1}"
-KUBO_COMMIT=acc53c093810a8fe9a4bc2f023f0b1e0c1d629b5
-KUBO_SOURCE_SHA256=b744b98b00bcb775a19001b468e460a4f228d16033a3789382e5b07e09b76ae6
+KUBO_VERSION="${KUBO_VERSION:-v0.43.2}"
+KUBO_COMMIT=6be1da369a4706377b06e39bbe698d03b5f3e0b5
+KUBO_SOURCE_SHA256=b0d7746e5c10b5f911f22bd63b83362ba051db9c66401e7b6c9c32c7a9e0da7b
 TARGET_PLATFORM="${TARGETPLATFORM:-}"
 IPFS_DIR="${IPFS_INSTALL_DIR:-/opt/ipfs}"
 SRC_DIR="${IPFS_INSTALL_SRC_DIR:-/tmp/ipfs-src}"
@@ -26,8 +26,8 @@ case "$TARGET_PLATFORM" in
         exit 0 ;;
     *) fail "unsupported TARGETPLATFORM for Kubo: $TARGET_PLATFORM" ;;
 esac
-[ "$KUBO_VERSION" = v0.43.1 ] || fail "KUBO_VERSION does not match the reviewed source and module locks"
-[ "$(go env GOVERSION)" = go1.27.3 ] || fail "Kubo requires the reviewed Go 1.27.3 toolchain"
+[ "$KUBO_VERSION" = v0.43.2 ] || fail "KUBO_VERSION does not match the reviewed source and module locks"
+[ "$(go env GOVERSION)" = go1.27.5 ] || fail "Kubo requires the reviewed Go 1.27.5 toolchain"
 
 URL="https://codeload.github.com/ipfs/kubo/tar.gz/$KUBO_COMMIT"
 log "downloading pinned Kubo source"

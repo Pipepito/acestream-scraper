@@ -4,7 +4,6 @@ from __future__ import annotations
 import hashlib
 import html
 import logging
-import re
 import secrets
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
@@ -18,8 +17,11 @@ from app.repositories.channel_repository import ChannelRepository
 from app.repositories.settings_repository import SettingsRepository
 from app.services.epg_service import EPGService
 from app.services.stream_history import scores_for
-from app.services.stream_ranking import preference_key, sort_streams_curated
+from app.services.stream_ranking import (
+    FRESH_CHECK_HOURS, checked_since as _checked_since, preference_key, relay_order,
+)
 from app.utils.m3u import m3u_attr
+from app.services.channel_publication import published_channels, supported_tuner_stream
 
 # libhdhomerun's device-id checksum table, verbatim.
 _LOOKUP = [0xA, 0x5, 0xF, 0x6, 0x7, 0xC, 0x1, 0xB, 0x9, 0x2, 0x8, 0xD, 0x4, 0x3, 0xE, 0x0]
@@ -29,13 +31,6 @@ logger = logging.getLogger(__name__)
 MIN_TUNER_COUNT, MAX_TUNER_COUNT = 1, 16
 MIN_MAX_CHANNELS, MAX_MAX_CHANNELS = 1, 1000
 MIN_START_SECONDS, MAX_START_SECONDS = 5, 180
-
-
-def supported_tuner_stream(stream: AcestreamChannel) -> bool:
-    """Accept stored media identities, never arbitrary URLs supplied by clients."""
-    return bool(re.fullmatch(r"[0-9a-fA-F]{40}", stream.id) or (
-        re.fullmatch(r"url:[0-9a-f]{40}", stream.id) and stream.stream_url
-    ))
 
 
 class TunerDeviceIdError(RuntimeError):
@@ -92,7 +87,6 @@ class TunerSettings:
 class LineupEntry:
     guide_number: str
     guide_name: str
-    content_id: str
     tv_channel_id: int
     epg_id: Optional[str]
     epg_source_id: Optional[int]
@@ -114,21 +108,6 @@ class Lineup:
     entries: List[LineupEntry] = field(default_factory=list)
     renumbered: List[Renumbered] = field(default_factory=list)
     overflow: int = 0
-
-
-# A check older than this ranks a source after every fresher one when the
-# relay picks what to try first. The status check runs hourly by default.
-FRESH_CHECK_HOURS = 6
-
-
-def _checked_since(stream, since, until) -> bool:
-    checked = getattr(stream, "last_checked", None)
-    if checked is None:
-        return False
-    if checked.tzinfo is None:
-        checked = checked.replace(tzinfo=timezone.utc)
-    # A clock correction must not make an observation fresh indefinitely.
-    return since <= checked <= until
 
 
 class TunerService:
@@ -192,11 +171,8 @@ class TunerService:
             )
         return generated
 
-    def online_stream_ids(self, tv_channel_id: int) -> List[str]:
-        return self.stream_ids(tv_channel_id, online_only=True)
-
-    def stream_ids(self, tv_channel_id: int, *, online_only: bool = False) -> List[str]:
-        streams = ChannelRepository(self.db).get_tuner_streams(tv_channel_id, online_only=online_only)
+    def stream_ids(self, tv_channel_id: int) -> List[str]:
+        streams = ChannelRepository(self.db).get_tuner_streams(tv_channel_id)
         valid = [stream for stream in streams if supported_tuner_stream(stream)]
         # Recently checked first, then by bitrate. A box that is only on now
         # and then keeps "online" from a session hours or days ago, and a
@@ -211,7 +187,8 @@ class TunerService:
     def relay_stream_ids(self, tv_channel_id: int) -> List[str]:
         """Saved preferences first among eligible sources; otherwise online and checked recently;
         online from an old check; then never checked, or offline from an old
-        check. Only a source found offline recently is left out.
+        check. Only a source found offline recently is left out, unless it also
+        played recently.
 
         When a box that is only on now and then is switched on for a match,
         every status is hours or days old, and the source that is live tonight may be the one the
@@ -221,25 +198,7 @@ class TunerService:
         """
         streams = [s for s in ChannelRepository(self.db).get_tuner_streams(tv_channel_id) if supported_tuner_stream(s)]
         now = datetime.now(timezone.utc)
-        fresh_since = now - timedelta(hours=FRESH_CHECK_HOURS)
-        # Playback history (stream_history): within each group, sources that
-        # played before go first; a demoted source goes after every group.
-        history = scores_for(self.db, streams, now)
-        ranked = []
-        for stream in streams:
-            fresh = _checked_since(stream, fresh_since, now)
-            if stream.is_online:
-                bucket = 0 if fresh else 1
-            elif stream.is_online is False and fresh:
-                continue
-            else:
-                bucket = 2
-            past = history.get(stream.id.lower())
-            if past is not None and past.demoted:
-                bucket = 3
-            score = past.score if past is not None else 0.5
-            ranked.append((*preference_key(stream), bucket, -score, -(stream.bitrate_bps or 0), stream.id.lower()))
-        return list(dict.fromkeys(row[-1] for row in sorted(ranked)))
+        return relay_order(streams, scores_for(self.db, streams, now), now)
 
     # --- lineup -------------------------------------------------------------
     def build_lineup(self) -> Lineup:
@@ -247,19 +206,8 @@ class TunerService:
         order, each on a GuideNumber no other channel claims."""
         settings = self.settings()
         channels: List[TVChannel] = ChannelRepository(self.db).get_playlist_tv_channels()
-        candidates = []
-        gone: Set[str] = set()
-        if settings.hide_unusable:
-            from app.services.stream_history import unusable_ids
-            gone = unusable_ids(self.db, [s for tv in channels for s in tv.acestream_channels])
-        for tv in channels:
-            streams = [s for s in tv.acestream_channels if s.is_active and supported_tuner_stream(s)
-                       and s.id.lower() not in gone]
-            if not streams:
-                continue
-            if settings.only_online and not any(s.is_online for s in streams):
-                continue
-            candidates.append((tv, sort_streams_curated(streams)[0]))
+        candidates = published_channels(self.db, channels, only_online=settings.only_online,
+                                        hide_unusable=settings.hide_unusable)
 
         # Above every manual number in the database — not just the ones in this
         # lineup: an automatic number is the channel's identity in Jellyfin and
@@ -271,7 +219,8 @@ class TunerService:
         fallback_base = max(1000, int(highest_manual or 0) + 1)
         taken: Set[int] = set()
         lineup = Lineup()
-        for tv, best in candidates:
+        for tv, streams in candidates:
+            best = streams[0]
             requested = tv.channel_number
             if requested is not None and requested not in taken:
                 number = requested
@@ -281,7 +230,7 @@ class TunerService:
                     lineup.renumbered.append(Renumbered(tv_channel_id=tv.id, name=tv.name, requested_number=requested, assigned_number=number))
             taken.add(number)
             lineup.entries.append(LineupEntry(
-                guide_number=str(number), guide_name=tv.name, content_id=best.id, tv_channel_id=tv.id,
+                guide_number=str(number), guide_name=tv.name, tv_channel_id=tv.id,
                 epg_id=tv.epg_id, epg_source_id=tv.epg_source_id, logo_url=tv.logo_url or best.logo, category=tv.category,
                 requested_number=requested,
             ))
@@ -295,7 +244,10 @@ class TunerService:
         """Changes whenever a media server would have to re-read the lineup."""
         digest = hashlib.sha256()
         for entry in lineup.entries:
-            digest.update(f"channel-v1|{entry.guide_number}|{entry.guide_name}|{entry.tv_channel_id}\n".encode("utf-8"))
+            digest.update((
+                f"channel-v2|{entry.guide_number}|{entry.guide_name}|{entry.tv_channel_id}|"
+                f"{entry.epg_source_id}|{entry.epg_id}|{entry.logo_url}|{entry.category}\n"
+            ).encode("utf-8"))
         return digest.hexdigest()
 
     def guide_fingerprint(self) -> str:
@@ -354,7 +306,7 @@ class TunerService:
         return '\n'.join(lines)
 
     def build_playlist_m3u(self, lineup: Lineup, public_base_url: str) -> str:
-        """M3U for Jellyfin's M3U tuner: tvg-id shares the XMLTV identity, and
+        """M3U for Jellyfin and Sportarr: tvg-id shares the XMLTV identity, and
         every stream URL points at the relay rather than at the engine."""
         from app.services.epg_identity_service import EPGIdentityService
         identities = EPGIdentityService(self.db)

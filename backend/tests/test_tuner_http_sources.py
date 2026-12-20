@@ -9,6 +9,7 @@ from unittest.mock import Mock
 from aiohttp import web
 import pytest
 
+from app.services.set_aside_sources import set_aside_sources
 from app.models.models import AcestreamChannel, TVChannel
 from app.services import player_http_source, tuner_http_source, tuner_playback_service
 from app.services.engine_client import EngineUnavailableError
@@ -111,7 +112,7 @@ async def test_mixed_sources_fail_over_before_first_byte_with_one_slot(monkeypat
         return source(cid)
     def engine(_engine, cid, *args, **kwargs):
         return source(cid)
-    monkeypatch.setattr(tuner_playback_service, '_failures', __import__('collections').OrderedDict())
+    set_aside_sources.clear()
     monkeypatch.setattr(tuner_playback_service, 'relay_http_stream', http)
     monkeypatch.setattr(tuner_playback_service, 'relay_engine_stream', engine)
     chunks = [chunk async for chunk in tuner_playback_service.relay_ranked_streams(

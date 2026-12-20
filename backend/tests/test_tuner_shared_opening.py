@@ -11,6 +11,7 @@ from unittest.mock import Mock
 
 import pytest
 
+from app.services.set_aside_sources import FAILURE, NO_DATA, SET_ASIDE_SECONDS, set_aside_sources
 import app.services.tuner_playback_service as playback
 from app.services.stream_relay import RelayRegistry
 
@@ -20,10 +21,10 @@ DEAD, LIVE, OTHER = "d1" * 20, "e1" * 20, "f1" * 20
 @pytest.fixture(autouse=True)
 def fresh_memory():
     """The relay's failure memory and openings are process-wide."""
-    playback._failures.clear()
+    set_aside_sources.clear()
     playback._openings.clear()
     yield
-    playback._failures.clear()
+    set_aside_sources.clear()
     playback._openings.clear()
 
 
@@ -217,10 +218,46 @@ async def test_a_source_that_dies_in_its_first_minute_failed_to_start(monkeypatc
             pass
         assert outcomes == [(DEAD, 7, "early_death")]
         # Past the plain 60 s cooldown it is still behind a fresh source.
-        monkeypatch.setattr(playback.time, "monotonic", lambda real=time.monotonic: real() + 120)
-        assert playback.prefer_recovered_sources([DEAD, LIVE]) == [LIVE, DEAD]
+        monkeypatch.setattr(set_aside_sources, "_clock", lambda real=time.monotonic: real() + 120)
+        assert set_aside_sources.order([DEAD, LIVE]) == [LIVE, DEAD]
     finally:
         playback.set_outcome_recorder(None)
+
+
+@pytest.mark.asyncio
+async def test_a_source_that_sent_nothing_stays_behind_for_the_next_opening(sources, monkeypatch):
+    """A channel opened again two minutes later tried first the sources that
+    had sent nothing the first time (20 s each) before any it had not tried.
+    A source that sent no byte in its whole start time stays behind the others
+    past the plain 60 s, but not for good: a broadcast may start later."""
+    stream = _relay(RelayRegistry(), [DEAD, LIVE])
+    assert await anext(stream) == b"video"
+    await stream.aclose()
+    real = time.monotonic
+    monkeypatch.setattr(set_aside_sources, "_clock", lambda: real() + 120)
+    assert set_aside_sources.order([DEAD, OTHER]) == [OTHER, DEAD]
+    monkeypatch.setattr(set_aside_sources, "_clock", lambda: real() + SET_ASIDE_SECONDS[NO_DATA] + 1)
+    assert set_aside_sources.order([DEAD, OTHER]) == [DEAD, OTHER]
+
+
+@pytest.mark.asyncio
+async def test_a_source_that_ended_empty_at_once_keeps_the_plain_cooldown(monkeypatch):
+    """An engine session that ends at once is often the previous viewing's
+    session still closing, not the source: it is not held back longer."""
+    async def empty(_engine, content_id, _label, **kwargs):
+        if content_id == OTHER:
+            return
+            yield
+        while True:
+            yield b"video"
+            await asyncio.sleep(0.01)
+    monkeypatch.setattr(playback, "relay_engine_stream", empty)
+    stream = _relay(RelayRegistry(), [OTHER, LIVE])
+    assert await anext(stream) == b"video"
+    await stream.aclose()
+    real = time.monotonic
+    monkeypatch.setattr(set_aside_sources, "_clock", lambda: real() + SET_ASIDE_SECONDS[FAILURE] + 1)
+    assert set_aside_sources.order([OTHER, DEAD]) == [OTHER, DEAD]
 
 
 @pytest.mark.asyncio

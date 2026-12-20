@@ -8,6 +8,12 @@ import logging
 
 logger = logging.getLogger(__name__)
 
+# Expired programs are deleted this many at a time, each batch in its own
+# transaction. A box that was off for days has tens of thousands to purge, and
+# in one transaction SQLite stayed locked for about two minutes: no channel
+# could be opened meanwhile.
+PURGE_BATCH_SIZE = 2000
+
 
 class EPGChannelOperations:
     db: Session
@@ -156,12 +162,16 @@ class EPGChannelOperations:
 
         now = now or datetime.now(timezone.utc)
         cutoff = now - timedelta(hours=retention_hours)
-        deleted = (
-            self.db.query(EPGProgram)
-            .filter(EPGProgram.end_time < cutoff)
-            .delete(synchronize_session=False)
-        )
-        self.db.commit()
+        from app.models.models import EPGProgramCategory
+        deleted = 0
+        while True:
+            batch = [row.id for row in self.db.query(EPGProgram.id)
+                     .filter(EPGProgram.end_time < cutoff).limit(PURGE_BATCH_SIZE)]
+            if not batch:
+                break
+            self.db.query(EPGProgramCategory).filter(EPGProgramCategory.program_id.in_(batch)).delete(synchronize_session=False)
+            deleted += self.db.query(EPGProgram).filter(EPGProgram.id.in_(batch)).delete(synchronize_session=False)
+            self.db.commit()
         logger.info("Purged %s EPG programs that ended before %s", deleted, cutoff.isoformat())
         return {"deleted": int(deleted), "retention_hours": retention_hours, "cutoff": cutoff.isoformat(), "disabled": False}
 

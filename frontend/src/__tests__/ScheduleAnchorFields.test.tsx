@@ -17,11 +17,11 @@ it('loads, edits and saves anchors without changing intervals', async () => {
   const timezone = await screen.findByLabelText(/Schedule timezone/);
   fireEvent.change(timezone, { target: { value: 'Europe/Madrid' } });
   fireEvent.change(screen.getByLabelText('Scrape sources start time'), { target: { value: '03:15' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Save start times' }));
-  expect(await screen.findByText('Schedule start times saved.')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Save schedule' }));
+  expect(await screen.findByText('Schedule saved.')).toBeInTheDocument();
   expect(saveScheduleAnchors).toHaveBeenCalledWith({ ...initial, timezone: 'Europe/Madrid', url_scraping: '03:15' }, expect.anything());
   fireEvent.change(screen.getByLabelText('Scrape sources start time'), { target: { value: '' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Save start times' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Save schedule' }));
   await waitFor(() => expect(saveScheduleAnchors).toHaveBeenLastCalledWith({ ...initial, timezone: 'Europe/Madrid' }, expect.anything()));
 });
 
@@ -37,7 +37,7 @@ it('keeps the draft after a failed save', async () => {
   (saveScheduleAnchors as jest.Mock).mockRejectedValue(new Error('Cannot save'));
   renderFields();
   fireEvent.change(await screen.findByLabelText(/Schedule timezone/), { target: { value: 'Europe/Madrid' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Save start times' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Save schedule' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('Something went wrong. Try again.');
   expect(screen.getByLabelText(/Schedule timezone/)).toHaveValue('Europe/Madrid');
 });

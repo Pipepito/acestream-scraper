@@ -4,6 +4,7 @@
   "repoUrl": "https://github.com/Pipepito/acestream-scraper",
   "wikiUrl": "https://github.com/Pipepito/acestream-scraper/wiki",
   "webContainerPort": 8000,
+  "outpaceVersion": "1.5.1",
   "xdpDns": {
     "enabledByDefault": false,
     "address": "85.208.114.52",

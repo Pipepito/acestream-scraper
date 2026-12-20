@@ -1,6 +1,6 @@
-# Media Servers (Jellyfin and Plex)
+# Media Servers (Jellyfin, Plex and Sportarr)
 
-Watch your channels in Jellyfin or Plex, with a full TV guide, using the apps you already use on the TV, phone and tablet.
+Watch your channels in Jellyfin or Plex, or record sports in [Sportarr](#sportarr) with the same tuner lineup and programme guide.
 
 The app pretends to be an **HDHomeRun tuner** — a network TV tuner both Jellyfin and Plex support out of the box. They ask it for a channel list, ask it for a guide, and pull the video from it. Nothing is installed in Jellyfin or Plex, and no plugin is involved.
 
@@ -15,6 +15,36 @@ The app pretends to be an **HDHomeRun tuner** — a network TV tuner both Jellyf
 3. **The app sees real client addresses.** Publish the web port as `-p 0.0.0.0:8000:8000`, never the bare `-p 8000:8000`. An unaddressed mapping also listens on IPv6, and Docker then rewrites every IPv6 client to the bridge gateway (`172.17.0.1`) before the app sees it — which is inside the allowed list, so the address gate stops meaning anything. The **Integrations › Public address** page warns you when it sees this ("This host hides real client addresses…").
 
 Behind a reverse proxy there is one more rule: `/tuner/` must be excluded from proxy authentication, because these clients cannot answer a login prompt. The nginx, Caddy and Traefik snippets are in [Reverse Proxy / HTTPS](https://github.com/Pipepito/acestream-scraper/blob/develop/docs/ops/reverse-proxy.md).
+
+## Sportarr
+
+1. Set **Connections › Public address** to an address Sportarr can reach. Allow
+   Sportarr through the tuner network rules. With accounts enabled, also allow
+   its address under local IPTV access. For a LAN server, add only the scraper’s
+   address to **IPTV settings › Recording › Advanced › Trusted Stream Networks**
+   in Sportarr. The scraper does not change Sportarr’s network policy.
+2. Copy the API key from **Settings › General › Security** in Sportarr.
+   In **Connections › Media servers › Add media server**, select **Sportarr**,
+   enter a name, the server address (for example `http://192.168.1.12:1867`)
+   and the key. Test the connection and save.
+3. Choose **Connect**. Sportarr imports **IPTV (AceStream Scraper)** from
+   `/tuner/playlist.m3u` and a linked XMLTV guide from `/tuner/epg.xml`.
+   Channels with guide assignments share their `tvg-id` with XMLTV. The playlist
+   includes channel numbers, names and available logos and groups. Recordings
+   use `/tuner/channel/<id>.ts` with the tuner's source selection and startup
+   limits. Sportarr controls league mapping and recording schedules.
+
+**Refresh now** updates the channels first, then the guide. Automatic refresh
+uses the same change detection and minimum interval as other media servers.
+The card shows the imported count, guide status and last successful refresh.
+If an import fails, check both network permissions, then retry. An existing
+manual provider with the same URL can prevent registration. The scraper does
+not take ownership of manual providers.
+
+**Disconnect** removes the linked guide and IPTV provider. Deleting a saved
+connection also attempts removal. This can remove channel mappings and
+recording history in Sportarr. Before changing the public address, review
+those mappings and disconnect first, then reconnect with the new address.
 
 ## Jellyfin
 
@@ -148,6 +178,8 @@ curl -s -o /dev/null -w '%{http_code}\n' http://192.168.1.10:8000/tuner/discover
 
 ## Channels with several streams
 
+Stable TV-channel M3U links and the tuner lineup use the same active, supported sources and the same fallback logo. Both inherit the tuner’s **Only online** and **Hide unusable** settings. Only online keeps a channel when any eligible source qualifies. Explicit playlist filters still narrow the export, including individual source entries. Search, groups and favorites remain playlist options. The tuner channel limit and automatic numbering apply only to the lineup.
+
 Jellyfin and Plex receive one stable URL per TV channel:
 `/tuner/channel/<tv-channel-id>.ts`. The HDHomeRun lineup and tuner M3U both use
 this URL. Refresh the media server's guide once after upgrading so it picks up
@@ -238,6 +270,21 @@ When the last TV-relay viewer disconnects, direct-engine cleanup waits five seco
 This lets Kodi's second GET reuse the warm source. Reconnecting cancels the pending
 stop; all retained sessions are stopped when the final viewer leaves. Source
 failures and relay deadlines still stop immediately. Acexy owns its own sessions.
+
+**Starting a channel with a chosen source.** A device can ask that its next
+opening of a TV channel start with one of that channel's sources:
+`POST /tuner/channel/{tv_channel_id}/first-source` with `{"source": "<id>"}` (a
+content ID or `url:<sha1>`; a source of another channel answers 404), then open
+`/tuner/channel/{tv_channel_id}.ts` as usual. `DELETE` on the same path goes back
+to the automatic order. The chosen source goes first even if the last check found
+it offline, unless the relay saw it fail in the last 60 seconds (the longer waits
+the relay gives some failures do not apply to a choice). It applies to one
+opening only: Kodi's HEAD and both GETs start with it, and once that opening ends
+(played, closed or cancelled) a new GET uses the automatic order. If the chosen
+source fails, the relay continues in the automatic order and does not come back to
+it. A request lasts 30 seconds and is kept in memory only. The device is the client
+IP address the scraper sees: clients that reach it through the Docker gateway share
+that address, and therefore share one choice.
 
 On **Playlist**, choose **TV channel relay (automatic failover)** or save a format
 such as `http://scraper:8000/tuner/channel/{tv_channel_id}.ts`. This generates one

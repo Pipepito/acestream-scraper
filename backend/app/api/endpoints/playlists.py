@@ -83,7 +83,7 @@ async def get_m3u_playlist(
     request: Request,
     search: Optional[str] = None,
     group: Optional[str] = None,
-    only_online: bool = True,
+    only_online: Optional[bool] = None,
     include_unassigned: Optional[bool] = Query(None, description="Append unassigned streams at the end; defaults off for TV relay formats, on for stream formats."),
     per_source: bool = Query(False, description="TV relay formats: list each source under its channel, to switch by hand."),
     hide_unusable: Optional[bool] = Query(None, description="Override the tuner hide_unusable setting for this request."),
@@ -101,7 +101,7 @@ async def get_m3u_playlist(
 
     - **search**: Optional search term for channel names
     - **group**: Optional specific group to filter by
-    - **only_online**: Whether to include only online channels (default: True)
+    - **only_online**: Whether to include only online channels (defaults to tuner settings for stable links, true otherwise)
     - **include_groups**: Groups to include; repeat the parameter per group (a comma list also works)
     - **exclude_groups**: Groups to exclude; repeat the parameter per group (a comma list also works)
     - **refresh**: Trigger a background rescrape of all enabled URLs
@@ -149,7 +149,7 @@ async def get_m3u_playlist_compat(
     request: Request,
     search: Optional[str] = None,
     group: Optional[str] = None,
-    only_online: bool = True,
+    only_online: Optional[bool] = None,
     include_unassigned: Optional[bool] = Query(None, description="Append unassigned streams at the end; defaults off for TV relay formats, on for stream formats."),
     per_source: bool = Query(False, description="TV relay formats: list each source under its channel, to switch by hand."),
     hide_unusable: Optional[bool] = Query(None, description="Override the tuner hide_unusable setting for this request."),

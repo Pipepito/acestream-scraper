@@ -1,6 +1,7 @@
+import i18next from 'i18next';
 import React from 'react';
 import { ThemeProvider } from '@mui/material/styles';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import PublicAddress from '../pages/integrations/PublicAddress';
 import WebPlayer from '../pages/integrations/WebPlayer';
 import RemotePlayers from '../pages/integrations/RemotePlayers';
@@ -75,7 +76,7 @@ jest.mock('../hooks/useTuner', () => ({
   useUpdateTunerSettings: () => ({ mutateAsync: mockUpdateTunerSettings, isPending: false }),
 }));
 jest.mock('../hooks/useBaseUrls', () => ({ useBaseUrls: () => ({ data: [], isLoading: false }) }));
-jest.mock('../hooks/useTVChannels', () => ({ useTVChannelCatalog: () => ({ data: [], isLoading: false }) }));
+jest.mock('../hooks/useTVChannels', () => ({ useTVChannelPage: () => ({ data: { items: [], total: 0 }, isLoading: false }) }));
 jest.mock('../hooks/useChannels', () => ({ useAcestreamChannels: () => ({ data: { items: [] }, isLoading: false }) }));
 jest.mock('@tanstack/react-query', () => ({ ...jest.requireActual('@tanstack/react-query'), useQueryClient: () => ({ invalidateQueries: mockInvalidateQueries }) }));
 
@@ -135,6 +136,7 @@ describe('Integration pages', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    mockUpdateTunerSettings.mockImplementation(async (data: unknown) => data);
     mockPublicUrl.mockReturnValue({ data: { url: 'http://localhost:8000', source: 'request', warnings: ['localhost', 'unset'] }, isLoading: false });
     mockCapabilities.mockReturnValue({ data: { ffmpeg_available: true, ffmpeg_path: '/opt/ffmpeg/bin/ffmpeg', max_sessions: 3, hls_dir: '/tmp/x' } });
     mockStreams.mockReturnValue({ data: { streams: [] } });
@@ -394,6 +396,40 @@ describe('Integration pages', () => {
     );
   });
 
+  it('adds Sportarr with an API key and a fixed M3U tuner', async () => {
+    mockCreateServer.mockResolvedValue({});
+    renderPage('media-servers');
+    fireEvent.click(screen.getByRole('button', { name: 'Add media server' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Add media server' }));
+    fireEvent.mouseDown(dialog.getByRole('combobox'));
+    fireEvent.click(await screen.findByRole('option', { name: 'Sportarr' }));
+    expect(dialog.getByText(/Trusted Stream Networks/)).toBeVisible();
+    expect(dialog.queryByRole('radio')).toBeNull();
+    fireEvent.change(dialog.getByRole('textbox', { name: 'Name' }), { target: { value: 'Sports' } });
+    fireEvent.change(dialog.getByRole('textbox', { name: 'Address' }), { target: { value: 'http://sportarr:1867' } });
+    const add = dialog.getByRole('button', { name: 'Add media server' });
+    expect(add).toBeDisabled();
+    fireEvent.change(dialog.getByLabelText(/^API key/), { target: { value: 'sample' } });
+    fireEvent.click(add);
+    await waitFor(() => expect(mockCreateServer).toHaveBeenCalledWith({
+      name: 'Sports', kind: 'sportarr', api_key: 'sample', base_url: 'http://sportarr:1867', tuner_mode: 'm3u', auto_refresh: true,
+    }));
+  });
+
+  it('shows the Sportarr provider count and reports a remote guide failure', async () => {
+    mockServers.mockReturnValue({ data: [{ id: 3, kind: 'sportarr', name: 'Sports', connected: true,
+      base_url: 'http://sportarr:1867', last_sync_status: 'ok', last_sync_at: null }] });
+    mockServerStatus.mockReturnValue({ data: { connected: true, channel_count: 7, error: 'Guide failed' } });
+    renderPage('media-servers');
+    const card = within(screen.getByRole('group', { name: 'Media server Sports' }));
+    expect(card.getByText(/7 channels in Sportarr/)).toBeVisible();
+    expect(card.getByText('Refresh failed')).toBeVisible();
+    expect(card.queryByText('Guide up to date')).toBeNull();
+    fireEvent.click(card.getByRole('button', { name: 'Disconnect Sports' }));
+    expect(await screen.findByText(/recording history/)).toBeVisible();
+    expect(mockDisconnectServer).not.toHaveBeenCalled();
+  });
+
   it('tells a Jellyfin without an API key where to make one instead of calling it rejected', async () => {
     mockTestServer.mockResolvedValue({
       reachable: true,
@@ -556,6 +592,23 @@ describe('Integration pages', () => {
     const card = screen.getByRole('group', { name: 'Media server Jelly' });
     fireEvent.click(within(card).getByRole('button', { name: 'Connect Jelly' }));
     expect(await screen.findByText('Jelly is connected.')).toBeInTheDocument();
+  });
+
+  it('retains a tuner draft through a server refresh, language change and failed save', async () => {
+    renderPage('media-servers');
+    fireEvent.click(screen.getByRole('button', { name: 'Tuner settings' }));
+    const input = screen.getByRole('textbox', { name: 'Tuner name' });
+    fireEvent.change(input, { target: { value: 'Unsaved tuner' } });
+    mockTunerSettings.mockReturnValue({ data: { friendly_name: 'Changed elsewhere', tuner_count: 8, max_channels: 400, only_online: true } });
+    mockUpdateTunerSettings.mockRejectedValue(new Error('network failed'));
+    try {
+      await act(async () => { await i18next.changeLanguage('es'); });
+      expect(screen.getByDisplayValue('Unsaved tuner')).toBe(input);
+      fireEvent.click(screen.getByRole('button', { name: 'Guardar ajustes del sintonizador' }));
+      await waitFor(() => expect(mockUpdateTunerSettings).toHaveBeenCalledTimes(1));
+      expect(screen.getByDisplayValue('Unsaved tuner')).toBeInTheDocument();
+      expect(screen.getAllByRole('alert').some(alert => alert.textContent?.includes('network failed'))).toBe(false);
+    } finally { await act(async () => { await i18next.changeLanguage('en'); }); }
   });
 
   it('keeps tuner numbers the API would reject out of the request', async () => {

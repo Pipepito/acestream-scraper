@@ -641,6 +641,8 @@ def test_entrypoint_relaunches_warp_after_a_clean_exit_behind_the_guard(tmp_path
         web_pid, engine_pid = run.launches('web'), run.launches('engine')
         os.kill(int(run.launches('warp')[0]), signal.SIGTERM)
         run.until(lambda: len(run.launches('warp')) == 2)
+        # The worker writes its PID and its event to separate files, in that order.
+        run.until(lambda: 'launch warp' in run.events()[before:])
         after = run.events()[before:]
         # Blocked again before the replacement daemon starts.
         assert after.index('arm warp-guard.nft') < after.index('launch warp')

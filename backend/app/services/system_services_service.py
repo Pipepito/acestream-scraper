@@ -23,6 +23,7 @@ from typing import Callable, Dict, Optional
 import requests
 
 from app.config.settings import settings
+from app.utils.engine_url import ENGINE_VERSION_PATH
 
 logger = logging.getLogger(__name__)
 
@@ -154,11 +155,11 @@ class SystemServicesService:
         return ProbeResult(False, f"{url} answered HTTP {response.status_code}")
 
     def _probe_engine(self, base_url: str) -> ProbeResult:
-        result = self._probe_http(f"{base_url}/webui/api/service?method=get_version")
+        result = self._probe_http(f"{base_url}{ENGINE_VERSION_PATH}")
         if not result.ok:
             return result
         try:
-            payload = self._get(f"{base_url}/webui/api/service?method=get_version").json()
+            payload = self._get(f"{base_url}{ENGINE_VERSION_PATH}").json()
             info = payload.get("result") or {}
             version = info.get("version")
             platform = info.get("platform")
@@ -404,6 +405,24 @@ class SystemServicesService:
         finally:
             temporary.unlink(missing_ok=True)
         return {"name": name, "success": True, "message": f"{label} {action} requested."}
+
+    def scheduled_restart(self, name: str) -> Dict[str, object]:
+        if name == "acexy" and _flag("ENABLE_ACEXY"):
+            return self.restart(name)
+        if (name != "acestream" or not _flag("ENABLE_ACESTREAM_ENGINE")
+                or not self.engine_supervised() or not self.process_info(name).alive):
+            raise ServiceNotManagedError(name)
+        # A manual command takes precedence. Publish without replacing a pending Stop.
+        with tempfile.NamedTemporaryFile(mode="w", dir=self.run_dir) as request:
+            request.write("restart")
+            request.flush()
+            if any((self.run_dir / f"{name}.{suffix}").exists() for suffix in ("processing", "stopped")):
+                raise ServiceNotManagedError(name)
+            try:
+                os.link(request.name, self.run_dir / f"{name}.command")
+            except FileExistsError as exc:
+                raise ServiceNotManagedError(name) from exc
+        return {"name": name, "success": True, "message": "AceStream restart requested."}
 
     # ---------- restart ----------
     def restart(self, name: str) -> Dict[str, object]:

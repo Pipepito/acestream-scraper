@@ -4,8 +4,8 @@ from contextlib import contextmanager
 import json
 import os
 import subprocess
+from http.client import HTTPConnection
 from pathlib import Path
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Thread
 import time
 import urllib.error
@@ -23,45 +23,48 @@ RUN = Path('/run/acestream-scraper')
 @contextmanager
 def broadcast(port):
     """Feed the repository's two-second A/V sample to this daemon's own broadcast."""
-    class Feed(BaseHTTPRequestHandler):
-        def do_GET(self):
-            self.send_response(200)
-            self.end_headers()
-            # Remux the sample continuously so timestamps and TS packet counters advance.
-            args = ['/opt/ffmpeg/bin/ffmpeg', '-v', 'error', '-re', '-stream_loop', '-1',
-                    '-i', '/app/tests/docker/fixtures/sample-h264-ac3.m2ts',
-                    '-c', 'copy', '-muxrate', '1M', '-f', 'mpegts', 'pipe:1']
-            with subprocess.Popen(args, stdout=subprocess.PIPE) as encoder:
-                try:
-                    while chunk := encoder.stdout.read(188 * 64):
-                        self.wfile.write(chunk)
-                except OSError:
-                    pass
-                finally:
-                    encoder.kill()
+    # Push raw TS to the native ingest route. Pulling from a loopback HTTP
+    # source would require relaxing Outpace's network policy.
+    args = ['/opt/ffmpeg/bin/ffmpeg', '-v', 'error', '-re', '-stream_loop', '-1',
+            '-i', '/app/tests/docker/fixtures/sample-h264-ac3.m2ts',
+            '-c', 'copy', '-muxrate', '5M', '-f', 'mpegts', 'pipe:1']
+    conn = HTTPConnection('127.0.0.1', port, timeout=10)
+    with subprocess.Popen(args, stdout=subprocess.PIPE) as encoder:
+        def push():
+            try:
+                while chunk := encoder.stdout.read(188 * 64):
+                    conn.send(f'{len(chunk):x}\r\n'.encode() + chunk + b'\r\n')
+            except (BrokenPipeError, ConnectionResetError):
+                return
 
-    url = f'http://127.0.0.1:{port}/broadcast/smoke/source'
-    with ThreadingHTTPServer(('127.0.0.1', 0), Feed) as feed:
-        worker = Thread(target=feed.serve_forever)
+        conn.putrequest('PUT', '/broadcast/smoke')
+        conn.putheader('Transfer-Encoding', 'chunked')
+        conn.putheader('Content-Type', 'video/mp2t')
+        conn.endheaders()
+        worker = Thread(target=push)
         worker.start()
         try:
-            request = urllib.request.Request(url, method='PUT', headers={'Content-Type': 'application/json'},
-                data=json.dumps({'url': f'http://127.0.0.1:{feed.server_port}/media'}).encode())
-            with urllib.request.urlopen(request, timeout=5) as r:
-                content_id = json.load(r)['content_id']
-            yield content_id
+            with conn.getresponse() as response:
+                assert response.status == 200, response.status
+                yield json.load(response)['content_id']
         finally:
-            feed.shutdown()
+            encoder.kill()
             worker.join()
-            with urllib.request.urlopen(urllib.request.Request(url, method='DELETE'), timeout=10):
-                pass
+            conn.close()
 
 
 def main():
+    if os.environ.get('OUTPACE_ACE_PEERS') != '127.0.0.1:8621,127.0.0.1:8622':
+        raise RuntimeError('Use the disposable loopback-only test configuration in wiki/Docker.md.')
+    # Complete first-run setup only in the disposable test installation.
+    from app.repositories.access_repository import AccessRepository
+    access = AccessRepository()
+    if access.state()[0] == 'pending':
+        access.bootstrap('', '', False)
     base = 'http://127.0.0.1:6878'
     for port in (6878, 6880):
         with urllib.request.urlopen(f'http://127.0.0.1:{port}/webui/api/service?method=get_version', timeout=5) as r:
-            assert json.load(r)['result']['version'] == '0.9.0'
+            assert json.load(r)['result']['version'] == '1.5.1'
     try:
         urllib.request.urlopen(base + '/search?query=smoke', timeout=5)
     except urllib.error.HTTPError as error:

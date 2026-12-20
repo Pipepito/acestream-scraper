@@ -1,8 +1,8 @@
 import apiClient from './apiClient';
 import type { components } from '../types/api-generated';
 
-export type MediaServerKind = 'jellyfin' | 'plex';
-/** How channels reach Jellyfin: as an HDHomeRun tuner or as an M3U playlist. */
+export type MediaServerKind = components['schemas']['MediaServerResponse']['kind'];
+/** Sportarr uses M3U. Jellyfin can also use HDHomeRun. */
 export type MediaServerTunerMode = 'hdhomerun' | 'm3u';
 export type MediaServerSyncStatus = 'ok' | 'error' | 'never' | 'manual';
 

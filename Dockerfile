@@ -29,12 +29,12 @@ FROM ${ACESTREAM_COMMUNITY_IMAGE} AS acestream-community-source
 
 # Static assets are platform-independent: build them once on the build host
 # (no QEMU) and COPY the output into every target platform.
-FROM --platform=$BUILDPLATFORM node:20-slim AS frontend-builder
+FROM --platform=$BUILDPLATFORM node:26.15.1-slim AS frontend-builder
 
 WORKDIR /build/frontend
 
 COPY frontend/package*.json ./
-RUN npm install
+RUN npm ci --ignore-scripts
 
 COPY frontend/ ./
 COPY version.txt /build/version.txt
@@ -147,10 +147,10 @@ RUN python -m pip uninstall --yes pip setuptools wheel \
 # locks and a patched Go toolchain, cross-compiled without QEMU. Upstream ships
 # linux-amd64 and linux-arm64 only — on linux/arm/v7 the stage produces an
 # empty /opt/ipfs/bin and the image ships without IPFS.
-FROM --platform=$BUILDPLATFORM golang:1.27.3-bookworm AS ipfs-installer
+FROM --platform=$BUILDPLATFORM golang:1.27.5-bookworm AS ipfs-installer
 
 ARG TARGETPLATFORM
-ARG KUBO_VERSION=v0.43.1
+ARG KUBO_VERSION=v0.43.2
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates curl tar \
@@ -196,7 +196,7 @@ RUN chmod +x /usr/local/lib/zeronet-install/install-zeronet.sh \
 
 # Go cross-compiles: build on the build host for the target platform instead
 # of running the toolchain under QEMU (and pulling golang for every arch).
-FROM --platform=$BUILDPLATFORM golang:1.27.3-bookworm AS acexy-builder
+FROM --platform=$BUILDPLATFORM golang:1.27.5-bookworm AS acexy-builder
 
 ARG ACEXY_REPO
 ARG ACEXY_REF
@@ -284,6 +284,9 @@ RUN mkdir -p /opt/warp-root/usr/bin /opt/warp-root/usr/share/doc/cloudflare-warp
 COPY docker/scripts/install-warp-headless.sh /tmp/install-warp-headless.sh
 RUN bash /tmp/install-warp-headless.sh
 
+
+# Select the target-platform binary from the verified three-platform release index.
+FROM ghcr.io/outpace-stream/outpace-engine:1.5.1@sha256:3f4fc60a8879f3901d6707113e2748c2ce0bb82a43a53b86fb229d94263b1361 AS outpace-release
 
 FROM python:${APP_PYTHON_VERSION}-slim AS runtime-base
 
@@ -381,6 +384,10 @@ RUN mkdir -p /data/zeronet
 # Static ffmpeg/ffprobe for the web player (every flavor and platform).
 COPY --link --from=ffmpeg-builder /out/ /opt/ffmpeg/bin/
 
+# Ship the CLI in every flavor. Only scraper-outpace wires it to the supervisor.
+COPY --link --from=outpace-release /usr/local/bin/outpace /usr/local/bin/outpace
+COPY --link --from=outpace-release /usr/share/doc/outpace/LICENSE /usr/share/doc/outpace/LICENSE
+
 # Runtime helpers and directories are independent of application source changes.
 RUN mkdir -p /app/frontend_build /app/logs /opt/acestream/bin /opt/acexy/bin
 COPY --link --chmod=755 entrypoint.sh /usr/local/bin/entrypoint.sh
@@ -411,11 +418,7 @@ HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 CMD ["/u
 FROM runtime-base AS scraper
 
 
-# Select the target-platform binary from the verified three-platform release index.
-FROM ghcr.io/jamezrin/outpace:0.9.0@sha256:842f5caeb0a43891e5d90842e7563b59269e8a9eb31b6d9d5683b917f1df8b04 AS outpace-release
 FROM scraper AS scraper-outpace
-COPY --link --from=outpace-release /usr/local/bin/outpace /usr/local/bin/outpace
-COPY --link --from=outpace-release /usr/share/doc/outpace/LICENSE /usr/share/doc/outpace/LICENSE
 COPY --link --chmod=755 docker/scripts/start-outpace /opt/acestream/start-playback-engine
 COPY --link --chmod=755 docker/scripts/start-outpace /opt/acestream/start-check-engine
 ENV IMAGE_HAS_ACESTREAM=true \

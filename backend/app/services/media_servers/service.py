@@ -1,4 +1,4 @@
-"""Jellyfin/Plex registration, refresh and fingerprint-driven sync (spec 7.3)."""
+"""Media server registration, refresh and fingerprint-driven sync (spec 7.3)."""
 from __future__ import annotations
 
 import time
@@ -14,12 +14,14 @@ from sqlalchemy.orm import Session
 from app.config.settings import get_settings
 from app.models.models import MediaServer
 from app.repositories.media_server_repository import MediaServerRepository
+from app.repositories.settings_repository import SettingsRepository
 from app.services.tuner_service import TunerService
 from app.utils.url_guard import validate_lan_target
 
 from .base import MediaServerAuthError, MediaServerError, MediaServerUnreachable, new_client
 from .jellyfin import JellyfinClient
 from .plex import PlexClient
+from .sportarr import EPG, GUIDE, IPTV, PLAYLIST, PROVIDER_NAME, SportarrClient
 
 # Sent to Jellyfin as the client version. Not read from version.txt: the file
 # stays outside the image (only backend/ is copied), so a lookup would fail at
@@ -108,7 +110,12 @@ class MediaServerService:
         finally:
             http.close()
 
-    def _secret(self, api_key: Optional[str], stored_id: Optional[int], base_url: str) -> Optional[str]:
+    @contextmanager
+    def _sportarr(self, server: MediaServer) -> Iterator[SportarrClient]:
+        with self._client_factory() as http:
+            yield SportarrClient(server.base_url, server.api_key, http)
+
+    def _secret(self, kind: str, api_key: Optional[str], stored_id: Optional[int], base_url: str) -> Optional[str]:
         """Secret rule (spec 7.3, the same one remote players use): the typed key
         when non-empty; else the stored one when ``stored_id`` names a row that
         already talks to this same base URL; else no credentials.
@@ -122,14 +129,26 @@ class MediaServerService:
             return api_key
         if stored_id is not None:
             stored = self.repo.get(stored_id)
-            if stored is not None and same_target(stored, base_url):
+            if stored is not None and stored.kind == kind and same_target(stored, base_url):
                 return stored.api_key
         return None
 
     # --- use cases -----------------------------------------------------------------
     def test(self, kind: str, base_url: str, api_key: Optional[str], stored_id: Optional[int] = None) -> dict:
-        secret = self._secret(api_key, stored_id, base_url)
+        secret = self._secret(kind, api_key, stored_id, base_url)
         try:
+            if kind == "sportarr":
+                try:
+                    with self._client_factory() as http:
+                        SportarrClient(base_url, secret, http).probe()
+                    authenticated = bool(secret)
+                except MediaServerAuthError:
+                    authenticated = False
+                return {"reachable": True, "authenticated": authenticated,
+                        "credentials": _credentials(bool(secret), authenticated), "version": None,
+                        "message": "Sportarr is reachable" if authenticated else
+                                   "Sportarr rejected this API key." if secret else
+                                   "Enter the Sportarr API key from Settings > General."}
             if kind == "jellyfin":
                 with self._jellyfin(base_url, secret) as client:
                     info = client.public_info()
@@ -166,6 +185,29 @@ class MediaServerService:
 
     def connect(self, server: MediaServer, public_base_url: str) -> MediaServer:
         public = public_base_url.rstrip("/")
+        if server.kind == "sportarr":
+            fingerprints = self.current_fingerprints()
+            with self._sportarr(server) as client:
+                # Persist each created ID before the next network operation so
+                # a failed guide registration can resume without a duplicate.
+                if not server.tuner_host_id:
+                    server.tuner_host_id = client.create(IPTV, {
+                        "name": PROVIDER_NAME, "type": "M3U", "url": public + PLAYLIST,
+                        "maxStreams": TunerService(self.db).settings().tuner_count,
+                    })
+                    self.repo.save(server)
+                playlist = client.playlist(server.tuner_host_id, public)
+                if not server.listing_provider_id:
+                    server.listing_provider_id = client.create(EPG, {
+                        "name": "AceStream Scraper", "url": public + GUIDE, "iptvSourceId": playlist["id"],
+                    })
+                    self.repo.save(server)
+            try:
+                result = self.refresh(server)
+            except (MediaServerUnreachable, MediaServerAuthError, MediaServerError) as exc:
+                self.record_result(server, RefreshResult("error", str(exc)), fingerprints)
+                raise
+            return self.record_result(server, result, fingerprints)
         if server.kind == "jellyfin":
             with self._jellyfin(server.base_url, server.api_key) as client:
                 server.server_version = str(client.public_info().get("Version") or "")
@@ -204,6 +246,16 @@ class MediaServerService:
         return self.repo.save(server)
 
     def refresh(self, server: MediaServer) -> RefreshResult:
+        if server.kind == "sportarr":
+            with self._sportarr(server) as client:
+                public = SettingsRepository(self.db).get_setting(SettingsRepository.PUBLIC_BASE_URL) or ""
+                playlist = client.playlist(server.tuner_host_id, public.rstrip("/"))
+                guide = client.guide(server.listing_provider_id, playlist)
+                if not playlist.get("isActive") or not guide.get("isActive"):
+                    raise MediaServerError(None, "Enable the playlist and guide in Sportarr.")
+                client.sync(IPTV, server.tuner_host_id)
+                client.sync(EPG, server.listing_provider_id)
+            return RefreshResult("ok", "Sportarr refreshed its channels and guide.")
         if server.kind == "jellyfin":
             with self._jellyfin(server.base_url, server.api_key) as client:
                 try:
@@ -240,6 +292,25 @@ class MediaServerService:
         empty on a default install."""
         public = (public_base_url or "").rstrip("/")
         base = {"connected": False, "channel_count": None, "refresh_state": None, "last_result": None, "steps": [], "paste": {}, "error": None}
+        if server.kind == "sportarr":
+            if not (server.tuner_host_id and server.listing_provider_id):
+                return base
+            try:
+                with self._sportarr(server) as client:
+                    playlist = client.playlist(server.tuner_host_id, public)
+                    guide = client.guide(server.listing_provider_id, playlist)
+                count = playlist.get("channelCount")
+                base["channel_count"] = count if type(count) is int and count >= 0 else None
+                base["connected"] = bool(playlist.get("isActive") and guide.get("isActive"))
+                if not base["connected"] or playlist.get("lastError") or guide.get("lastError"):
+                    base["error"] = "Check the IPTV provider and guide in Sportarr."
+                elif not guide.get("lastUpdated"):
+                    base["refresh_state"] = "pending"
+                else:
+                    base["last_result"] = "ok"
+            except (MediaServerUnreachable, MediaServerAuthError, MediaServerError) as exc:
+                base["error"] = str(exc)
+            return base
         if server.kind == "plex":
             base["connected"] = bool(server.dvr_key)
             base["steps"] = PLEX_STEPS
@@ -259,7 +330,13 @@ class MediaServerService:
         return base
 
     def disconnect(self, server: MediaServer) -> MediaServer:
-        if server.kind == "jellyfin":
+        if server.kind == "sportarr":
+            with self._sportarr(server) as client:
+                client.disconnect(server.tuner_host_id, server.listing_provider_id)
+            server.tuner_host_id = server.listing_provider_id = None
+            server.last_error = server.last_sync_at = None
+            server.last_lineup_fingerprint = server.last_guide_fingerprint = None
+        elif server.kind == "jellyfin":
             with self._jellyfin(server.base_url, server.api_key) as client:
                 if server.listing_provider_id:
                     client.delete_listing_provider(server.listing_provider_id)
@@ -292,8 +369,11 @@ class MediaServerService:
         return self.repo.save(server)
 
     def sync_if_changed(self, server: MediaServer) -> Optional[RefreshResult]:
+        if server.kind == "sportarr" and not (server.tuner_host_id and server.listing_provider_id):
+            return None
         fingerprints = self.current_fingerprints()
-        if fingerprints == (server.last_lineup_fingerprint, server.last_guide_fingerprint):
+        retry = server.kind == "sportarr" and server.last_sync_status == "error"
+        if not retry and fingerprints == (server.last_lineup_fingerprint, server.last_guide_fingerprint):
             return None
         min_minutes = int(self._settings().MEDIA_SERVER_MIN_REFRESH_MINUTES)
         now = datetime.now(timezone.utc)

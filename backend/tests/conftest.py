@@ -747,7 +747,8 @@ def _relay_memory_left_clean():
     """
     yield
     from app.services import tuner_playback_service
-    tuner_playback_service._failures.clear()
+    from app.services.set_aside_sources import set_aside_sources
+    set_aside_sources.clear()
     tuner_playback_service._openings.clear()
     tuner_playback_service.set_outcome_recorder(None)
 

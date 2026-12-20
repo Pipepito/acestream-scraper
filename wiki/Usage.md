@@ -74,6 +74,8 @@ Without a dedicated checker, checks use the saved playback engine. With neither 
 
 ![Settings Playback tab with engine and Acexy routing controls](usage-08-settings.png)
 
+**Automatic restarts** lets you set separate intervals for the bundled AceStream playback engine and Acexy proxy. Enter 1–10080 minutes and choose **Save schedule**. Blank means off (the default). Intervals count from startup or an interval change. The job skips stopped or external services and waits until the next interval if the app detects playback or recording. External players can disconnect. The dedicated checker is unaffected.
+
 ![Settings Automation tab with dedicated checker and job schedules](usage-10-automation.png)
 
 ## Step 3: Add and scrape a source
@@ -129,6 +131,8 @@ Open **Acestream Channels**. This is the stream inventory populated by scraping 
 
 Hiding a stream keeps it in the database but excludes it from generated playlists.
 
+Use **Delete all matching** to remove every stream matching the current filters across all pages. With filters cleared, **Delete all streams** covers the entire inventory. On phones, open **More actions**. Check the count before confirming. TV channels and saved sources remain, so future scrapes can restore streams.
+
 ![Acestream Channels inventory with filters and linked TV channels](usage-03-acestream-channels.png)
 
 ## Step 5: Organize streams into TV channels
@@ -141,7 +145,7 @@ Open **TV Channels**. A TV channel is the user-facing station in your playlist; 
 4. Set its EPG ID or link it from the EPG workflow.
 5. Use the **Favorite** star in the table or phone card. Edit **Number** and press Enter or leave the field to save; blank clears it.
 6. Search, Category, Status and Favorites stay visible. **Advanced filters** holds the remaining filters and shows an active count. Filters apply to the whole catalogue before pagination.
-7. Choose **Reorder channels** to see the complete catalogue. Drag the handles or use arrow/keyboard controls to preview consecutive numbers from 1. **Save order** commits the full order; **Cancel** leaves stored numbers unchanged. If another edit makes the inventory stale, reload it before trying again.
+7. Choose **Reorder channels** to see the complete catalogue. Drag the handles or use arrow/keyboard controls to preview consecutive numbers from 1. On a focused drag handle, **Home/End** focus the first/last channel and **Page Up/Page Down** move focus ten rows without changing order. **Save order** commits the full order; **Cancel** leaves stored numbers unchanged. If another edit makes the inventory stale, reload it before trying again.
 
 To fill existing TV channels from scraped streams, select **Auto-match streams**
 then **Find matches**. This checks all TV channels, including those outside the
@@ -335,13 +339,19 @@ choose the minimum offline age (1–365 days, default 14) and repeat interval
 cleanup** shows the current eligible count without writing anything. The actual
 job rechecks eligibility and appears in System status with its run result.
 
-Only AceStreams from enabled configured scraper sources qualify. They must have
-an observed offline streak, at least two confirmed checks and a latest confirmed
-offline check within 24 hours. Recent successful tuner playback also protects a stream. An online result clears the streak; an inconclusive
-lookup clears it too. Imports, unknown status, checker outages and skipped probes
-do not establish an offline age. Existing streams begin tracking after upgrading;
-no historical age is inferred. Background checks retain their playback/recording
-protection and configured scope, even when Live TV hides a stream.
+Only streams from enabled configured scraper sources qualify, HTTP ones
+included. They must be *discarded* (five real checks in a row found no media
+and the stream has not worked for 7 days) and the run of failures must have
+begun at least the minimum offline age ago, counted in 24-hour periods from the
+first failed check. The latest check must be within 24 hours, after that
+first failure, and a real one (an HTTP check, or an engine lookup that answered
+found or not found; a timeout protects the stream). A check with media or a viewing of two minutes or more ends the run,
+so a stream that plays is never removed; a viewing the source cut also counts
+as one new failed check. Imports, checker outages, skipped
+probes and HTTP checks that time out do not count as failed checks. Existing streams begin counting after
+upgrading; no earlier age is inferred. Background checks retain their
+playback/recording protection and configured scope, even when Live TV hides a
+stream.
 
 Linked streams stay by default. **Also remove streams linked to TV channels**
 keeps the TV channels/guides but removes the stream associations and priority

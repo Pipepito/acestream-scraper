@@ -1,7 +1,6 @@
 """Bounded source selection with opt-in experimental transcoding recovery."""
 from __future__ import annotations
 
-from collections import OrderedDict
 from dataclasses import dataclass, field
 import threading
 import asyncio
@@ -12,12 +11,15 @@ from typing import AsyncIterator, Awaitable, Callable, Collection
 import anyio
 import httpx
 
+from app.services.attempt_end import AttemptFacts, end_of_attempt
 from app.services.engine_client import EngineClient, EngineRefusedError, EngineUnavailableError
+from app.services.set_aside_sources import set_aside_sources
+from app.services.source_reader import Attempt, EngineReader, HttpReader, SourceReader, SourceReaders
 from app.services.stream_relay import EngineStreamError, RelayInfo, RelayRegistry, relay_engine_stream, relay_registry
 from app.services.tuner_remux import remux_source, compatible_audio_source
 from app.services.tuner_http_source import relay_http_stream
-from app.utils.stream_kind import stream_kind
 from app.services.ts_clock import ClockWatch, watch_clock
+from app.services.ts_nulls import drop_null_packets
 
 STARTUP_BUDGET_SECONDS = 45.0
 ATTEMPT_SECONDS = 15.0
@@ -49,43 +51,8 @@ LAST_RESORT_SECONDS = 10.0
 LAST_RESORT_LIMIT = 3
 logger = logging.getLogger(__name__)
 
-# Short, bounded process-local memory prevents reconnects picking a known failure
-# ahead of healthy alternatives. It does not overwrite verified DB probe results.
-_failures: OrderedDict[str, float] = OrderedDict()
-_failure_lock = threading.Lock()
-FAILURE_COOLDOWN_SECONDS = 60.0
-# Video that dies within its first minute is most likely an old broadcast the
-# engine still holds pieces of: the source failed to start, and stays behind
-# the others for longer.
-EARLY_DEATH_SECONDS = 60.0
-EARLY_DEATH_COOLDOWN_SECONDS = 1800.0
-
-
-def record_source_failure(content_id: str, cooldown: float = FAILURE_COOLDOWN_SECONDS) -> None:
-    with _failure_lock:
-        # Stored as if it had failed later, so the usual cooldown lasts `cooldown`.
-        _failures[content_id] = time.monotonic() + cooldown - FAILURE_COOLDOWN_SECONDS
-        _failures.move_to_end(content_id)
-        while len(_failures) > 4096:
-            _failures.popitem(last=False)
-
-
-def prefer_recovered_sources(content_ids: list[str]) -> list[str]:
-    with _failure_lock:
-        now = time.monotonic()
-        for cid, failed_at in list(_failures.items()):
-            if now - failed_at >= FAILURE_COOLDOWN_SECONDS:
-                del _failures[cid]
-        return sorted(content_ids, key=lambda cid: (cid in _failures, _failures.get(cid, 0)))
-
-
-# How each attempt at a source ended, for per-source statistics. Outcomes:
-# no_data (no byte in time), empty_session (the engine ended it at once),
-# engine_refused, engine_unavailable, upstream_error, early_death (video, then
-# dead within EARLY_DEATH_SECONDS), stall (silent for STALL_SECONDS after
-# that), ended (the source ended after that), ok (it played until the
-# viewer left) and handover (it played until a newer GET of the channel took
-# over); `seconds` is how long it played.
+# How each attempt at a source ended, for per-source statistics: the outcomes
+# are listed in attempt_end; `seconds` is how long it played.
 _outcome_recorder: Callable[..., None] | None = None
 
 
@@ -226,6 +193,16 @@ def resume_order(content_ids: list[str], previous: ChannelOpening) -> tuple[list
     return first + rest, deadline if first else None, failed
 
 
+def source_readers(engine: EngineClient | None, client_label: str, *, registry: RelayRegistry = relay_registry,
+                   client_factory: Callable[..., httpx.AsyncClient] | None = None) -> SourceReaders:
+    """The real readers: the engine for AceStream IDs, FFmpeg for HTTP sources.
+    They open sources through this module's ``relay_engine_stream`` and
+    ``relay_http_stream``, looked up on each call."""
+    return SourceReaders(
+        EngineReader(engine, client_label, registry=registry, client_factory=client_factory,
+                     open_stream=lambda *args, **kwargs: relay_engine_stream(*args, **kwargs)),
+        HttpReader(open_stream=lambda *args, **kwargs: relay_http_stream(*args, **kwargs)))
+
 
 async def relay_ranked_streams(
     engine: EngineClient | None, content_ids: list[str], client_label: str, claim: RelayInfo,
@@ -244,6 +221,7 @@ async def relay_ranked_streams(
     last_resort_provider: Callable[[], Awaitable[list[str]]] | None = None,
     last_resort_now: bool = False,
     tv_channel_id: int | None = None,
+    reader: SourceReader | None = None,
 ) -> AsyncIterator[bytes]:
     """Retry startup failures; midstream transcoding recovery is explicit opt-in.
 
@@ -258,7 +236,12 @@ async def relay_ranked_streams(
     to start. ``last_resort_provider`` gives every source of the channel,
     offline ones included: when the candidates run out, the ones not tried yet
     are tried within what is left of the budget, LAST_RESORT_SECONDS each.
+
+    ``reader`` reads each source's bytes; without one, the engine (``engine``,
+    ``client_factory``) and FFmpeg for HTTP sources. It is closed at the end.
     """
+    if reader is None:
+        reader = source_readers(engine, client_label, registry=registry, client_factory=client_factory)
     # The tuner settings when the route passes them; the module defaults otherwise.
     attempt_seconds = ATTEMPT_SECONDS if attempt_seconds is None else attempt_seconds
     startup_budget_seconds = STARTUP_BUDGET_SECONDS if startup_budget_seconds is None else startup_budget_seconds
@@ -266,7 +249,7 @@ async def relay_ranked_streams(
     deadline = started + startup_budget_seconds
     attempted: set[str] = set(skip)
     retried_empty: set[str] = set()
-    candidates = prefer_recovered_sources(content_ids)
+    candidates = set_aside_sources.order(content_ids)
     version = 0
     # The relay's own deadline (start or stall) of the read in progress.
     # When it fires, the engine reader is cancelled just like when the
@@ -301,14 +284,14 @@ async def relay_ranked_streams(
                 if opening is not None and opening.superseded:
                     # A newer GET of this channel goes on from here.
                     return
-                candidates = prefer_recovered_sources(list(dict.fromkeys(list(candidates) + last_resort)))
+                candidates = set_aside_sources.order(list(dict.fromkeys(list(candidates) + last_resort)))
                 pending = [cid for cid in candidates if cid not in attempted]
                 if not pending:
                     if candidate_provider is None:
                         break
                     with anyio.move_on_after(max(0, deadline - time.monotonic())) as scope:
                         candidates, refreshing = await candidate_provider()
-                        candidates = prefer_recovered_sources(candidates)
+                        candidates = set_aside_sources.order(candidates)
                     if scope.cancel_called:
                         break
                     pending = [cid for cid in candidates if cid not in attempted]
@@ -328,19 +311,14 @@ async def relay_ranked_streams(
                     resume_deadline = None
                 if opening is not None:
                     opening.current, opening.current_deadline = content_id, attempt_deadline
-                is_http = stream_kind(content_id) == 'http'
+                route = reader.route(content_id)
+                is_http = route == 'http'
+                attempt = Attempt(claim=claim, startup_deadline=attempt_deadline, read_seconds=wait,
+                                  stop_linger=stop_linger,
+                                  plex_compatible_audio=plex_compatible_audio and not experimental_transcoding)
 
                 async def source():
-                    if is_http:
-                        upstream = relay_http_stream(content_id, claim, startup_deadline=attempt_deadline,
-                            plex_compatible_audio=plex_compatible_audio and not experimental_transcoding)
-                    else:
-                        if engine is None:
-                            raise EngineUnavailableError('Acestream Engine URL is not configured')
-                        upstream = relay_engine_stream(engine, content_id, client_label, registry=registry,
-                            client_factory=client_factory, claim=claim, release_claim=False,
-                            stop_linger=stop_linger, read_seconds=wait,
-                            startup_deadline=attempt_deadline)
+                    upstream = reader.read(content_id, attempt)
                     try:
                         async for chunk in upstream:
                             yield chunk
@@ -349,6 +327,9 @@ async def relay_ranked_streams(
                             await upstream.aclose()
 
                 raw = source()
+                if not is_http:
+                    # Padding is not media: a source sending only null packets must look silent.
+                    raw = drop_null_packets(raw, content_id)
                 # Log the source's own clock jumps (a viewer saw sources jump back
                 # mid-match with no relay switch, and nothing showed it): read-only.
                 clock_watch = ClockWatch(content_id)
@@ -397,18 +378,9 @@ async def relay_ranked_streams(
                         logger.info('TV relay source %s ended empty at start; retrying it once', content_id)
                         continue
                     played = (last_at - first_at) if first_at is not None else 0.0
-                    early_death = first_at is not None and played < EARLY_DEATH_SECONDS
-                    record_source_failure(content_id, EARLY_DEATH_COOLDOWN_SECONDS if early_death else FAILURE_COOLDOWN_SECONDS)
-                    outcome = (
-                        'early_death' if early_death else
-                        'stall' if first_at is not None and isinstance(exc, TimeoutError) else
-                        'ended' if first_at is not None else
-                        'no_data' if isinstance(exc, TimeoutError) else
-                        'empty_session' if isinstance(exc, StopAsyncIteration) else
-                        'engine_refused' if isinstance(exc, EngineRefusedError) else
-                        'engine_unavailable' if isinstance(exc, EngineUnavailableError) else
-                        'upstream_error'
-                    )
+                    ended = end_of_attempt(AttemptFacts(exc, first_at is not None, played))
+                    set_aside_sources.record(content_id, ended.set_aside)
+                    outcome = ended.outcome
                     checkpoint.finish(_with_clock(outcome, clock_watch), played)
                     if opening is not None:
                         opening.failed.append(content_id)
@@ -419,17 +391,11 @@ async def relay_ranked_streams(
                         healthy = last_at - first_at >= HEALTHY_SECONDS
                     # Do not include upstream exception text: it can contain URLs
                     # with credentials. Keep EOF distinct from our read deadline.
-                    reason = (
-                        'read_timeout' if isinstance(exc, TimeoutError) else
-                        'upstream_eof' if isinstance(exc, StopAsyncIteration) else
-                        'engine_refused' if isinstance(exc, EngineRefusedError) else
-                        'engine_unavailable' if isinstance(exc, EngineUnavailableError) else
-                        'upstream_error'
-                    )
+                    reason = ended.reason
                     logger.info(
                         'TV relay source ended content_id=%s reason=%s phase=%s route=%s experimental_transcoding=%s',
                         content_id, reason, 'streaming' if first_at is not None else 'starting',
-                        'http' if is_http else 'acexy' if engine is not None and engine.use_acexy else 'direct', experimental_transcoding,
+                        route, experimental_transcoding,
                     )
                 finally:
                     if outcome is None and first_at is not None:
@@ -468,5 +434,4 @@ async def relay_ranked_streams(
         raise EngineStreamError('No source could sustain TV channel playback within the recovery budget')
     finally:
         registry.close(claim.id)
-        if engine is not None:
-            engine.close()
+        reader.close()

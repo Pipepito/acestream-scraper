@@ -9,6 +9,9 @@ from sqlalchemy.orm import Session
 from app.repositories.channel_repository import ChannelRepository
 from app.models.models import AcestreamChannel, TVChannel
 from app.services.stream_ranking import score_acestream, sort_streams_curated
+from app.services.channel_publication import exportable, published_channels
+from app.services.source_health import published_when_only_online
+from app.services.tuner_service import TunerService
 from app.utils.m3u import m3u_attr
 
 
@@ -29,13 +32,7 @@ class PlaylistService:
         self.live_base_url = live_base_url
         self.channel_repository = ChannelRepository(db)
 
-    @staticmethod
-    def _exportable(stream):
-        # W3U-owned HTTP inputs can carry private signed URLs and Referer
-        # values. Until external playback has a credential-preserving relay,
-        # these are browser-only; never put those inputs in M3U exports.
-        return not (getattr(stream, 'stream_url', None)
-                    and str(getattr(stream, 'source_url', '') or '').startswith('catalogue:'))
+    _exportable = staticmethod(exportable)
 
     def guide_coverage(self):
         from app.repositories.epg_match_repository import EPGMatchRepository
@@ -52,7 +49,7 @@ class PlaylistService:
         self,
         search: Optional[str] = None,
         group: Optional[str] = None,
-        only_online: bool = False,
+        only_online: Optional[bool] = None,
         include_groups: Optional[List[str]] = None,
         exclude_groups: Optional[List[str]] = None,
         favorites_only: bool = False,
@@ -81,11 +78,13 @@ class PlaylistService:
             The M3U playlist content as a string
         """
         base_url, addpid_enabled = self._resolve_output_settings(base_url, base_url_id)
-        # Fetch channels that match criteria
+        stable = "{tv_channel_id}" in base_url
+        if only_online is None:
+            only_online = TunerService(self.db).settings().only_online if stable else True
         channels = self.channel_repository.get_filtered_channels(
             search=None if "{tv_channel_id}" in base_url else search,
             group=group,
-            only_online=only_online,
+            only_online=only_online and not stable,
             include_groups=include_groups,
             exclude_groups=exclude_groups,
             favorites_only=favorites_only
@@ -94,7 +93,7 @@ class PlaylistService:
             from app.repositories.settings_repository import SettingsRepository
             setting = SettingsRepository(self.db).get_setting(SettingsRepository.TUNER_HIDE_UNUSABLE)
             hide_unusable = str(setting or 'false').lower() in ('true', '1')
-        if hide_unusable:
+        if hide_unusable and not stable:
             # stream_history decides what has no useful prospect; a TV
             # channel left without any of its sources drops out below.
             from app.services.stream_history import unusable_ids
@@ -109,10 +108,16 @@ class PlaylistService:
             entries, _, _ = self._tv_channel_entries(
                 tv_channels, base_url, False, 1, name_counts, per_source=per_source,
                 source_ids={channel.id for channel in channels},
+                only_online=only_online, hide_unusable=hide_unusable,
             )
             if include_unassigned:
                 unassigned = [c for c in channels if c.tv_channel_id is None
+                              and (not only_online or published_when_only_online(c))
                               and (not search or search.casefold() in (c.name or '').casefold())]
+                if hide_unusable:
+                    from app.services.stream_history import unusable_ids
+                    hidden = unusable_ids(self.db, unassigned)
+                    unassigned = [c for c in unassigned if c.id.lower() not in hidden]
                 entries.extend(self._unassigned_entries(unassigned, tv_channels, base_url, False, 1, name_counts))
             return self._m3u_header(epg_url) + "\n" + "\n".join(entries) + "\n"
 
@@ -267,6 +272,8 @@ class PlaylistService:
         name_counts: Dict[str, int],
         per_source: bool = False,
         source_ids: Optional[set[str]] = None,
+        only_online: Optional[bool] = None,
+        hide_unusable: Optional[bool] = None,
     ):
         """Build EXTINF/link line pairs for TV channels with their assigned
         streams. Returns (lines, next_pid_counter, processed_acestream_ids).
@@ -275,14 +282,22 @@ class PlaylistService:
         lines: List[str] = []
         processed_ids = set()
 
-        for tv_channel in tv_channels:
-            streams = [s for s in tv_channel.acestream_channels if s.id and self._exportable(s)]
-            if not streams:
-                continue
-            streams = sort_streams_curated(streams)
-            stable = "{tv_channel_id}" in base_url
-            sources = [stream for stream in streams
-                       if source_ids is None or stream.id in source_ids] if stable and per_source else []
+        stable = "{tv_channel_id}" in base_url
+        if stable:
+            if only_online is None or hide_unusable is None:
+                settings = TunerService(self.db).settings()
+                if only_online is None:
+                    only_online = settings.only_online
+                if hide_unusable is None:
+                    hide_unusable = settings.hide_unusable
+            rows = published_channels(self.db, tv_channels, only_online=only_online,
+                                      hide_unusable=hide_unusable, source_ids=source_ids)
+        else:
+            rows = ((tv, sort_streams_curated([s for s in tv.acestream_channels if s.id and exportable(s)]))
+                    for tv in tv_channels)
+
+        for tv_channel, streams in rows:
+            sources = [s for s in streams if not only_online or published_when_only_online(s)] if per_source else []
             if stable:
                 processed_ids.update(stream.id for stream in streams)
                 streams = streams[:1]

@@ -45,12 +45,12 @@ export const useTestMediaServer = () =>
 
 export const useConnectMediaServer = () => {
   const invalidate = useInvalidateServers();
-  return useMutation<MediaServer, ApiError, number>({ mutationFn: mediaServerService.connect, onSuccess: () => void invalidate() });
+  return useMutation<MediaServer, ApiError, number>({ mutationFn: mediaServerService.connect, onSettled: () => void invalidate() });
 };
 
 export const useRefreshMediaServer = () => {
   const invalidate = useInvalidateServers();
-  return useMutation<MediaServerRefreshResult, ApiError, number>({ mutationFn: mediaServerService.refresh, onSuccess: () => void invalidate() });
+  return useMutation<MediaServerRefreshResult, ApiError, number>({ mutationFn: mediaServerService.refresh, onSettled: () => void invalidate() });
 };
 
 export const useDisconnectMediaServer = () => {

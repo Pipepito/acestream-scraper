@@ -1,6 +1,6 @@
-# Media Servers (Jellyfin and Plex)
+# Media Servers (Jellyfin, Plex and Sportarr)
 
-Watch your channels in Jellyfin or Plex, with a full TV guide, using the apps you already use on the TV, phone and tablet.
+Watch your channels in Jellyfin or Plex, or record sports in [Sportarr](#sportarr) with the same tuner lineup and programme guide.
 
 The app pretends to be an **HDHomeRun tuner** — a network TV tuner both Jellyfin and Plex support out of the box. They ask it for a channel list, ask it for a guide, and pull the video from it. Nothing is installed in Jellyfin or Plex, and no plugin is involved.
 
@@ -15,6 +15,36 @@ The app pretends to be an **HDHomeRun tuner** — a network TV tuner both Jellyf
 3. **The app sees real client addresses.** Publish the web port as `-p 0.0.0.0:8000:8000`, never the bare `-p 8000:8000`. An unaddressed mapping also listens on IPv6, and Docker then rewrites every IPv6 client to the bridge gateway (`172.17.0.1`) before the app sees it — which is inside the allowed list, so the address gate stops meaning anything. The **Integrations › Public address** page warns you when it sees this ("This host hides real client addresses…").
 
 Behind a reverse proxy there is one more rule: `/tuner/` must be excluded from proxy authentication, because these clients cannot answer a login prompt. The nginx, Caddy and Traefik snippets are in [Reverse Proxy / HTTPS](https://github.com/Pipepito/acestream-scraper/blob/develop/docs/ops/reverse-proxy.md).
+
+## Sportarr
+
+1. Set **Connections › Public address** to an address Sportarr can reach. Allow
+   Sportarr through the tuner network rules. With accounts enabled, also allow
+   its address under local IPTV access. For a LAN server, add only the scraper’s
+   address to **IPTV settings › Recording › Advanced › Trusted Stream Networks**
+   in Sportarr. The scraper does not change Sportarr’s network policy.
+2. Copy the API key from **Settings › General › Security** in Sportarr.
+   In **Connections › Media servers › Add media server**, select **Sportarr**,
+   enter a name, the server address (for example `http://192.168.1.12:1867`)
+   and the key. Test the connection and save.
+3. Choose **Connect**. Sportarr imports **IPTV (AceStream Scraper)** from
+   `/tuner/playlist.m3u` and a linked XMLTV guide from `/tuner/epg.xml`.
+   Channels with guide assignments share their `tvg-id` with XMLTV. The playlist
+   includes channel numbers, names and available logos and groups. Recordings
+   use `/tuner/channel/<id>.ts` with the tuner's source selection and startup
+   limits. Sportarr controls league mapping and recording schedules.
+
+**Refresh now** updates the channels first, then the guide. Automatic refresh
+uses the same change detection and minimum interval as other media servers.
+The card shows the imported count, guide status and last successful refresh.
+If an import fails, check both network permissions, then retry. An existing
+manual provider with the same URL can prevent registration. The scraper does
+not take ownership of manual providers.
+
+**Disconnect** removes the linked guide and IPTV provider. Deleting a saved
+connection also attempts removal. This can remove channel mappings and
+recording history in Sportarr. Before changing the public address, review
+those mappings and disconnect first, then reconnect with the new address.
 
 ## Jellyfin
 

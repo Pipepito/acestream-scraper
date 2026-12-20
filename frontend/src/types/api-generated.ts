@@ -7922,7 +7922,7 @@ export interface components {
         MediaServerCreate: {
             /**
              * Api Key
-             * @description Jellyfin API key or Plex owner token
+             * @description Jellyfin or Sportarr API key or Plex owner token
              */
             api_key?: string | null;
             /**
@@ -7941,7 +7941,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "jellyfin" | "plex";
+            kind: "jellyfin" | "plex" | "sportarr";
             /** Name */
             name: string;
             /**
@@ -8005,7 +8005,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "jellyfin" | "plex";
+            kind: "jellyfin" | "plex" | "sportarr";
             /** Last Error */
             last_error?: string | null;
             /** Last Sync At */
@@ -8065,7 +8065,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "jellyfin" | "plex";
+            kind: "jellyfin" | "plex" | "sportarr";
         };
         /** MediaServerUpdate */
         MediaServerUpdate: {

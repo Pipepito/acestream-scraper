@@ -18,6 +18,7 @@
       ],
       "includes": [
         "app",
+        "outpace-cli",
         "warp"
       ]
     },
@@ -25,6 +26,7 @@
       "platform_source": "acestream_supported",
       "includes": [
         "app",
+        "outpace-cli",
         "warp",
         "acestream"
       ]
@@ -38,6 +40,7 @@
       ],
       "includes": [
         "app",
+        "outpace-cli",
         "warp",
         "acexy"
       ]
@@ -46,6 +49,7 @@
       "platform_source": "acestream_supported",
       "includes": [
         "app",
+        "outpace-cli",
         "warp",
         "acestream",
         "acexy"
@@ -60,6 +64,7 @@
       ],
       "includes": [
         "app",
+        "outpace-cli",
         "warp",
         "outpace"
       ]

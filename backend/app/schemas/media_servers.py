@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.schemas.remote_players import TunerAccessResponse
 
-MediaServerKind = Literal["jellyfin", "plex"]
+MediaServerKind = Literal["jellyfin", "plex", "sportarr"]
 TunerMode = Literal["hdhomerun", "m3u"]
 SyncStatus = Literal["ok", "error", "never", "manual"]
 
@@ -17,7 +17,7 @@ class MediaServerCreate(BaseModel):
     kind: MediaServerKind
     name: str = Field(..., min_length=1, max_length=255)
     base_url: str = Field(..., min_length=1, max_length=1024)
-    api_key: Optional[str] = Field(None, description="Jellyfin API key or Plex owner token")
+    api_key: Optional[str] = Field(None, description="Jellyfin or Sportarr API key or Plex owner token")
     tuner_mode: TunerMode = "hdhomerun"
     enabled: bool = True
     auto_refresh: bool = True

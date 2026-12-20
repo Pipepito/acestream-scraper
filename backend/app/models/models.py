@@ -377,15 +377,15 @@ class RemotePlayer(Base):
 
 
 class MediaServer(Base):
-    """A Jellyfin or Plex server kept in sync with the TV channels (spec 7.3)."""
+    """A media server kept in sync with the TV channels (spec 7.3)."""
     __tablename__ = "media_servers"
 
     id = Column(Integer, primary_key=True, autoincrement=True)
-    kind = Column(String(16), nullable=False)  # jellyfin | plex
+    kind = Column(String(16), nullable=False)  # jellyfin | plex | sportarr
     name = Column(String(255), unique=True, nullable=False)
     base_url = Column(String(1024), nullable=False)
-    api_key = Column(Text, nullable=True)  # Jellyfin API key or Plex owner token; never returned
-    tuner_mode = Column(String(16), nullable=False, default="hdhomerun")  # hdhomerun | m3u (Jellyfin only)
+    api_key = Column(Text, nullable=True)  # Jellyfin or Sportarr API key or Plex owner token; never returned
+    tuner_mode = Column(String(16), nullable=False, default="hdhomerun")  # hdhomerun | m3u (required for Sportarr)
     enabled = Column(Boolean, nullable=False, default=True)
     auto_refresh = Column(Boolean, nullable=False, default=True)
     tuner_host_id = Column(String(64), nullable=True)

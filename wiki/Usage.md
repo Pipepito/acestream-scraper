@@ -74,6 +74,8 @@ Without a dedicated checker, checks use the saved playback engine. With neither 
 
 ![Settings Playback tab with engine and Acexy routing controls](usage-08-settings.png)
 
+**Automatic restarts** lets you set separate intervals for the bundled AceStream playback engine and Acexy proxy. Enter 1–10080 minutes and choose **Save schedule**. Blank means off (the default). Intervals count from startup or an interval change. The job skips stopped or external services and waits until the next interval if the app detects playback or recording. External players can disconnect. The dedicated checker is unaffected.
+
 ![Settings Automation tab with dedicated checker and job schedules](usage-10-automation.png)
 
 ## Step 3: Add and scrape a source
@@ -128,6 +130,8 @@ Open **Acestream Channels**. This is the stream inventory populated by scraping 
 5. Use **Export CSV** when you need an inventory snapshot.
 
 Hiding a stream keeps it in the database but excludes it from generated playlists.
+
+Use **Delete all matching** to remove every stream matching the current filters across all pages. With filters cleared, **Delete all streams** covers the entire inventory. On phones, open **More actions**. Check the count before confirming. TV channels and saved sources remain, so future scrapes can restore streams.
 
 ![Acestream Channels inventory with filters and linked TV channels](usage-03-acestream-channels.png)
 

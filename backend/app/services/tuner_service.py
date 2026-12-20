@@ -18,10 +18,10 @@ from app.repositories.settings_repository import SettingsRepository
 from app.services.epg_service import EPGService
 from app.services.stream_history import scores_for
 from app.services.stream_ranking import (
-    FRESH_CHECK_HOURS, checked_since as _checked_since, preference_key, relay_order, sort_streams_curated,
+    FRESH_CHECK_HOURS, checked_since as _checked_since, preference_key, relay_order,
 )
 from app.utils.m3u import m3u_attr
-from app.utils.stream_kind import is_acestream_id, is_http_id
+from app.services.channel_publication import published_channels, supported_tuner_stream
 
 # libhdhomerun's device-id checksum table, verbatim.
 _LOOKUP = [0xA, 0x5, 0xF, 0x6, 0x7, 0xC, 0x1, 0xB, 0x9, 0x2, 0x8, 0xD, 0x4, 0x3, 0xE, 0x0]
@@ -31,11 +31,6 @@ logger = logging.getLogger(__name__)
 MIN_TUNER_COUNT, MAX_TUNER_COUNT = 1, 16
 MIN_MAX_CHANNELS, MAX_MAX_CHANNELS = 1, 1000
 MIN_START_SECONDS, MAX_START_SECONDS = 5, 180
-
-
-def supported_tuner_stream(stream: AcestreamChannel) -> bool:
-    """Accept stored media identities, never arbitrary URLs supplied by clients."""
-    return bool(is_acestream_id(stream.id) or (is_http_id(stream.id) and stream.stream_url))
 
 
 class TunerDeviceIdError(RuntimeError):
@@ -211,20 +206,8 @@ class TunerService:
         order, each on a GuideNumber no other channel claims."""
         settings = self.settings()
         channels: List[TVChannel] = ChannelRepository(self.db).get_playlist_tv_channels()
-        candidates = []
-        gone: Set[str] = set()
-        from app.services.source_health import published_when_only_online
-        if settings.hide_unusable:
-            from app.services.stream_history import unusable_ids
-            gone = unusable_ids(self.db, [s for tv in channels for s in tv.acestream_channels])
-        for tv in channels:
-            streams = [s for s in tv.acestream_channels if s.is_active and supported_tuner_stream(s)
-                       and s.id.lower() not in gone]
-            if not streams:
-                continue
-            if settings.only_online and not any(published_when_only_online(s) for s in streams):
-                continue
-            candidates.append((tv, sort_streams_curated(streams)[0]))
+        candidates = published_channels(self.db, channels, only_online=settings.only_online,
+                                        hide_unusable=settings.hide_unusable)
 
         # Above every manual number in the database — not just the ones in this
         # lineup: an automatic number is the channel's identity in Jellyfin and
@@ -236,7 +219,8 @@ class TunerService:
         fallback_base = max(1000, int(highest_manual or 0) + 1)
         taken: Set[int] = set()
         lineup = Lineup()
-        for tv, best in candidates:
+        for tv, streams in candidates:
+            best = streams[0]
             requested = tv.channel_number
             if requested is not None and requested not in taken:
                 number = requested

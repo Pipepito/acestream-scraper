@@ -41,7 +41,7 @@ export const formatRelativeTime = (iso?: string | null, now: Date = new Date()):
 
 const jobText = i18next.getFixedT(null, 'jobs');
 const jobIds = ['url_scraping', 'epg_refresh', 'epg_program_cleanup', 'channel_status', 'channel_cleanup',
-  'offline_stream_cleanup', 'activity_log_cleanup', 'media_server_sync', 'v1_epg_programs_migration'] as const;
+  'acestream_restart', 'acexy_restart', 'offline_stream_cleanup', 'activity_log_cleanup', 'media_server_sync', 'v1_epg_programs_migration'] as const;
 export const formatJobName = (id: string): string => {
   const manual = id.startsWith('manual_');
   // A run the scheduler queued after a restart to make up for a missed one.

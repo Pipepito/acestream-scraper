@@ -2874,5 +2874,18 @@
   "online": "en línea",
   "not configured": "sin configurar",
   "stopped by you": "detenido por ti",
-  "not reachable": "no responde"
+  "not reachable": "no responde",
+  "Automatic restarts": "Reinicios automáticos",
+  "Bundled services only. Leave blank to disable. Enter 1–10080 minutes. Restarts skip active playback and recordings managed by this app. External players may disconnect.": "Solo servicios incluidos. Deja el campo en blanco para desactivar o indica entre 1 y 10080 minutos. Se omite el reinicio durante las reproducciones y grabaciones gestionadas por la aplicación. Los reproductores externos pueden desconectarse.",
+  "AceStream engine (minutes)": "Motor AceStream (minutos)",
+  "Acexy proxy (minutes)": "Proxy Acexy (minutos)",
+  "Save schedule": "Guardar programación",
+  "Schedule saved.": "Programación guardada.",
+  "Delete all matching": "Eliminar todas las coincidencias",
+  "Delete all streams": "Eliminar todas las emisiones",
+  "Delete all {{total}} matching streams?": "¿Eliminar las {{total}} emisiones que coinciden?",
+  "Delete all {{total}} streams?": "¿Eliminar las {{total}} emisiones?",
+  "This removes streams across every page. TV channels and saved sources remain. Scraping can add streams again.": "Se eliminarán las emisiones de todas las páginas. Se conservarán los canales de TV y las fuentes guardadas. La extracción puede volver a añadir emisiones.",
+  "The channel list changed. Refresh and try again.": "La lista de canales ha cambiado. Actualiza y vuelve a intentarlo.",
+  "Deleted {{total}} streams.": "Se han eliminado {{total}} emisiones."
 }

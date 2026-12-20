@@ -2874,5 +2874,18 @@
   "online": "online",
   "not configured": "not configured",
   "stopped by you": "stopped by you",
-  "not reachable": "not reachable"
+  "not reachable": "not reachable",
+  "Automatic restarts": "Automatic restarts",
+  "Bundled services only. Leave blank to disable. Enter 1–10080 minutes. Restarts skip active playback and recordings managed by this app. External players may disconnect.": "Bundled services only. Leave blank to disable. Enter 1–10080 minutes. Restarts skip active playback and recordings managed by this app. External players may disconnect.",
+  "AceStream engine (minutes)": "AceStream engine (minutes)",
+  "Acexy proxy (minutes)": "Acexy proxy (minutes)",
+  "Save schedule": "Save schedule",
+  "Schedule saved.": "Schedule saved.",
+  "Delete all matching": "Delete all matching",
+  "Delete all streams": "Delete all streams",
+  "Delete all {{total}} matching streams?": "Delete all {{total}} matching streams?",
+  "Delete all {{total}} streams?": "Delete all {{total}} streams?",
+  "This removes streams across every page. TV channels and saved sources remain. Scraping can add streams again.": "This removes streams across every page. TV channels and saved sources remain. Scraping can add streams again.",
+  "The channel list changed. Refresh and try again.": "The channel list changed. Refresh and try again.",
+  "Deleted {{total}} streams.": "Deleted {{total}} streams."
 }

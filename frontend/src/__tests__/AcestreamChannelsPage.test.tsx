@@ -15,6 +15,8 @@ const mockGetGroups = jest.fn();
 const mockCheckAllStatuses = jest.fn();
 const mockUpdateAcestreamChannel = jest.fn();
 const mockUpdateTVChannel = jest.fn();
+const mockMatchingIds = jest.fn();
+const mockBulkDelete = jest.fn();
 const mockDeleteMutate = jest.fn();
 const mockRemotePlayers = jest.fn();
 const mockPlayOn = jest.fn();
@@ -83,7 +85,8 @@ jest.mock('../services/channelService', () => ({
     assignToTVChannel: jest.fn(),
     createAcestreamChannel: jest.fn(),
     bulkEditAcestreamChannels: jest.fn(),
-    bulkDeleteAcestreamChannels: jest.fn(),
+    matchingIds: (...args: unknown[]) => mockMatchingIds(...args),
+    bulkDeleteAcestreamChannels: (...args: unknown[]) => mockBulkDelete(...args),
     bulkActivateAcestreamChannels: jest.fn(),
     exportAcestreamChannelsCSV: jest.fn(),
   },
@@ -209,6 +212,18 @@ describe('AcestreamChannels page', () => {
     act(() => callbacks?.onError?.(new ApiError({ message: 'Channel is still in use.', status: 400, kind: 'validation', canRetry: false })));
     expect(await screen.findByText('Failed to delete channel: Channel is still in use.')).toBeInTheDocument();
     expect(screen.getAllByText('Failed to delete channel: Channel is still in use.')).toHaveLength(1);
+  });
+
+  it('deletes only the confirmed snapshot across all pages', async () => {
+    const ids = Array.from({ length: 501 }, (_, i) => String(i));
+    mockUseAcestreamChannels.mockReturnValue({ data: { items: [alpha], total: ids.length }, refetch });
+    mockMatchingIds.mockResolvedValue(ids);
+    renderPage();
+    await user().click(screen.getByRole('button', { name: 'Delete all streams' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Delete all 501 streams?' });
+    expect(mockBulkDelete).not.toHaveBeenCalled();
+    await user().click(within(dialog).getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(mockBulkDelete).toHaveBeenCalledWith(ids));
   });
 
   it('does not delete when the confirmation is cancelled', async () => {

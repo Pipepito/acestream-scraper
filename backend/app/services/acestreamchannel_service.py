@@ -55,6 +55,10 @@ class AcestreamChannelService:
     def check_all_channels_status(self) -> int:
         return self.repository.check_all_channels_status()
 
+    def matching_ids(self, **filters) -> List[str]:
+        return self.repository.get_advanced_filtered_channels_with_total(
+            active_only=False, ids_only=True, **filters)
+
     def bulk_delete_channels(self, channel_ids: List[str]) -> bool:
         return self.repository.bulk_delete_channels(channel_ids)
 

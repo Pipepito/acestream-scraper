@@ -1,4 +1,4 @@
-"""Jellyfin/Plex media servers (spec 7.3). Sync handlers: the clients block for
+"""Media servers (spec 7.3). Sync handlers: the clients block for
 up to a few seconds and every handler touches the database."""
 from __future__ import annotations
 
@@ -48,7 +48,7 @@ def _service(db: Session = Depends(get_db)) -> MediaServerService:
 
 
 def _connected(server: MediaServer) -> bool:
-    """Plex is connected once we know its DVR; Jellyfin once both ids are ours."""
+    """Plex is connected once we know its DVR; Jellyfin and Sportarr once both ids are ours."""
     if server.kind == "plex":
         return bool(server.dvr_key)
     return bool(server.tuner_host_id and server.listing_provider_id)
@@ -145,7 +145,7 @@ def create_media_server(payload: MediaServerCreate, service: MediaServerService 
         name=payload.name,
         base_url=base_url,
         api_key=payload.api_key or None,
-        tuner_mode=payload.tuner_mode,
+        tuner_mode="m3u" if payload.kind == "sportarr" else payload.tuner_mode,
         enabled=payload.enabled,
         auto_refresh=payload.auto_refresh,
     )
@@ -165,7 +165,7 @@ def update_media_server(
         server.base_url = base_url
     if payload.name is not None:
         server.name = payload.name
-    if payload.tuner_mode is not None:
+    if payload.tuner_mode is not None and server.kind != "sportarr":
         server.tuner_mode = payload.tuner_mode
     if payload.enabled is not None:
         server.enabled = payload.enabled
@@ -189,20 +189,24 @@ def update_media_server(
         server.tuner_host_id = None
         server.listing_provider_id = None
         server.dvr_key = None
+        if server.kind == "sportarr":
+            server.last_sync_status = "never"
+            server.last_error = server.last_sync_at = None
+            server.last_lineup_fingerprint = server.last_guide_fingerprint = None
     return _response(service.repo.save(server))
 
 
 @router.delete("/{server_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_media_server(server_id: int, service: MediaServerService = Depends(_service)):
     server = _server_or_404(service, server_id)
-    if server.kind == "jellyfin" and _connected(server):
+    if (server.kind == "jellyfin" and _connected(server)) or (server.kind == "sportarr" and server.tuner_host_id):
         # Leaving a tuner and a listings provider behind would make Jellyfin
         # keep fetching a lineup nobody serves any more. Best effort: an
         # unreachable server must not block the delete the user asked for.
         try:
             service.disconnect(server)
         except CLIENT_ERRORS as exc:
-            logger.warning("Could not unregister %s from Jellyfin before deleting it: %s", server.name, exc)
+            logger.warning("Could not unregister %s from media server before deleting it: %s", server.name, exc)
     service.repo.delete(server)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 

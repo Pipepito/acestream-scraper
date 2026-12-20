@@ -8,12 +8,12 @@
 #
 # It listens on 8080 as an unprivileged user. Put it behind a proxy that sends
 # /api to the backend.
-FROM node:20-slim AS build
+FROM node:26.15.1-slim AS build
 
 WORKDIR /build/frontend
 
 COPY frontend/package*.json ./
-RUN npm ci
+RUN npm ci --ignore-scripts
 
 COPY frontend/ ./
 COPY version.txt /build/version.txt

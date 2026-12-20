@@ -396,6 +396,40 @@ describe('Integration pages', () => {
     );
   });
 
+  it('adds Sportarr with an API key and a fixed M3U tuner', async () => {
+    mockCreateServer.mockResolvedValue({});
+    renderPage('media-servers');
+    fireEvent.click(screen.getByRole('button', { name: 'Add media server' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Add media server' }));
+    fireEvent.mouseDown(dialog.getByRole('combobox'));
+    fireEvent.click(await screen.findByRole('option', { name: 'Sportarr' }));
+    expect(dialog.getByText(/Trusted Stream Networks/)).toBeVisible();
+    expect(dialog.queryByRole('radio')).toBeNull();
+    fireEvent.change(dialog.getByRole('textbox', { name: 'Name' }), { target: { value: 'Sports' } });
+    fireEvent.change(dialog.getByRole('textbox', { name: 'Address' }), { target: { value: 'http://sportarr:1867' } });
+    const add = dialog.getByRole('button', { name: 'Add media server' });
+    expect(add).toBeDisabled();
+    fireEvent.change(dialog.getByLabelText(/^API key/), { target: { value: 'sample' } });
+    fireEvent.click(add);
+    await waitFor(() => expect(mockCreateServer).toHaveBeenCalledWith({
+      name: 'Sports', kind: 'sportarr', api_key: 'sample', base_url: 'http://sportarr:1867', tuner_mode: 'm3u', auto_refresh: true,
+    }));
+  });
+
+  it('shows the Sportarr provider count and reports a remote guide failure', async () => {
+    mockServers.mockReturnValue({ data: [{ id: 3, kind: 'sportarr', name: 'Sports', connected: true,
+      base_url: 'http://sportarr:1867', last_sync_status: 'ok', last_sync_at: null }] });
+    mockServerStatus.mockReturnValue({ data: { connected: true, channel_count: 7, error: 'Guide failed' } });
+    renderPage('media-servers');
+    const card = within(screen.getByRole('group', { name: 'Media server Sports' }));
+    expect(card.getByText(/7 channels in Sportarr/)).toBeVisible();
+    expect(card.getByText('Refresh failed')).toBeVisible();
+    expect(card.queryByText('Guide up to date')).toBeNull();
+    fireEvent.click(card.getByRole('button', { name: 'Disconnect Sports' }));
+    expect(await screen.findByText(/recording history/)).toBeVisible();
+    expect(mockDisconnectServer).not.toHaveBeenCalled();
+  });
+
   it('tells a Jellyfin without an API key where to make one instead of calling it rejected', async () => {
     mockTestServer.mockResolvedValue({
       reachable: true,

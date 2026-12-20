@@ -37,6 +37,7 @@ for key in ACESTREAM_DOWNLOAD_URL ACESTREAM_DOWNLOAD_SHA256 ACESTREAM_ARCHIVE_TY
     fi
 done
 
+outpace_version=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["outpaceVersion"])' "$ROOT_DIR/docs/builder/runtime-options.json")
 for target_spec in "${targets[@]}"; do
     IFS=':' read -r target expected_acestream expected_acexy <<< "$target_spec"
     image_tag="acestream-scraper-task3:${target}"
@@ -55,6 +56,13 @@ for target_spec in "${targets[@]}"; do
         --build-arg "ACEXY_BINARY_NAME=$ACEXY_BINARY_NAME" \
         ${acestream_override_args[@]+"${acestream_override_args[@]}"} \
         "$ROOT_DIR"
+
+    docker run --rm --network none --platform "$PLATFORM" --entrypoint /bin/sh "$image_tag" -ec '
+        test -s /usr/share/doc/outpace/LICENSE
+        version=$(outpace --version)
+        echo "$version"
+        test "$version" = "outpace $1"
+    ' sh "$outpace_version"
 
     python3 - "$image_tag" "$expected_acestream" "$expected_acexy" <<'PY'
 import json

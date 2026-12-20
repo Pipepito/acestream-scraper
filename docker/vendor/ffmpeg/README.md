@@ -8,12 +8,11 @@ image platform, so builds need no egress to ffmpeg.org and no apt `ffmpeg`
 
 | File | Upstream source |
 | --- | --- |
-| `ffmpeg-8.1.2.tar.xz` | https://ffmpeg.org/releases/ffmpeg-8.1.2.tar.xz |
+| `ffmpeg-9.1.tar.xz` | https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz |
 
 `SHA256SUMS` holds the checksum; it must equal `sha256` in the manifest. The
-same file is a GitHub Release asset on the tag named by `mirror_base_url`
-(upload it there when bumping: the build script's download ladder is vendored
-copy → `source_url` → `mirror_urls`).
+fallback uses FFmpeg's www host. Both upstream hosts served the same signed
+archive for 9.1. No project release asset is required.
 
 ## What the build enables
 
@@ -42,4 +41,4 @@ corresponds to the Debian trixie package installed by the builder.
    `vendored_file`, `sha256`, `source_url`, `mirror_base_url`, `mirror_urls`).
 3. Run `python3 scripts/ci/validate_docker_manifest_metadata.py` and
    `PYTHONPATH=backend backend/venv/bin/pytest -q backend/tests/docker/test_ffmpeg_vendor.py backend/tests/docker/test_ffmpeg_build.py`.
-4. Upload the tarball to the release tag and remove the previous archive.
+4. Verify the detached signature against the [FFmpeg release key](https://ffmpeg.org/download.html) and remove the previous archive.

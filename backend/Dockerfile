@@ -9,12 +9,12 @@
 # The database is created under /app/config; mount a volume there to keep it.
 ARG APP_PYTHON_VERSION=3.13
 
-FROM node:20-slim AS frontend-builder
+FROM node:26.15.1-slim AS frontend-builder
 
 WORKDIR /build/frontend
 
 COPY frontend/package*.json ./
-RUN npm ci
+RUN npm ci --ignore-scripts
 
 COPY frontend/ ./
 COPY version.txt /build/version.txt

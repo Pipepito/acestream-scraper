@@ -49,7 +49,7 @@ rules: Outpace integration").
 
 ## Fases
 
-### Fase 0 — Revisión y aclaración
+### Fase 0 — Revisión y aclaración  (HECHA — hallazgos abajo)
 
 Objetivo: tenerlo todo claro antes de tocar código o desplegar (decisión 5).
 
@@ -64,20 +64,71 @@ Objetivo: tenerlo todo claro antes de tocar código o desplegar (decisión 5).
   en 1.6.0) contra el contador `downloaded` que usa `SustainedGrowth` para
   confirmar señal (`downloaded` cuenta bytes MPEG-TS entregados, no el payload
   de entrada).
-- **Selector `ih:` vs la regex de `session_url` (`engine_probe.py:106`).** En
-  1.6.0 las sesiones de infohash devuelven ids canónicos `ih:<infohash>`, y la
-  regex del scraper sólo acepta `cid:<40hex>` o `[a-zA-Z0-9_-]+` (sin dos
-  puntos). El flujo normal por content_id sí encaja (`cid:`), pero si se
-  reproduce infohash directo hay que ampliar la regex o usar `cid:`. Verificar.
-- **Resolvedor de búsqueda.** `get_content_id` es echo-only en Outpace (no
-  resuelve infohash→content_id). Evaluar el adaptador `GET /search` (opt-in
-  `OUTPACE_COMPAT_ACESTREAM_SERVICES=1`) como búsqueda por nombre, o reproducir
-  infohashes directo con `ih:`.
-- Aclarar: selección de pista de audio (ahora vía `preferred_audio_language` y la
-  política global `OUTPACE_HLS_AUDIO_NORMALIZE`), subtítulos, modo
-  `compatibility`, y cómo encaja el HLS nativo con `PLAYER_MAX_SESSIONS` y
-  `PLAYER_HLS_DIR`.
-- Salida: panorama claro y preguntas abiertas respondidas.
+- Aclarar: selección de pista de audio, subtítulos, modo `compatibility`, y cómo
+  encaja el HLS nativo con `PLAYER_MAX_SESSIONS` y `PLAYER_HLS_DIR`.
+
+#### Hallazgos de la Fase 0
+
+**Modelo actual del player** (`player_service.py` + `engine_client.py` +
+`api/endpoints/player.py`):
+- Un proceso ffmpeg por `(content_id, audio_index, subtitle_index,
+  compatibility)`. Lee el `playback_url` del engine
+  (`/ace/getstream?id=<cid>&pid=<pid>&format=json`) y escribe `index.m3u8` +
+  `seg%05d.ts` (+ `index_vtt.m3u8` si hay subtítulo) en
+  `PLAYER_HLS_DIR/<session_id>` (32-hex).
+- El backend sirve ese HLS **desde el mismo origen**:
+  `/api/v1/player/sessions/<id>/index.m3u8`, `video.m3u8`, `subtitles.m3u8`,
+  segmentos `seg#####.ts` / `index##.vtt`, con un `token` de media opcional
+  añadido a las URLs. Hoy **no hay CORS** (mismo origen).
+- Las pistas de audio/subtítulos se parsean del **stderr de ffmpeg**
+  (`Stream #0:N … Audio/Subtitle:`) → `AudioTrack(index, language, codec,
+  channel_layout)` y `SubtitleTrack(index, language, codec, supported)`. El
+  selector del player es por **índice** (`0:a:N` / `0:s:N`).
+- `compatibility`: re-encode con libx264 (≤1280x720, fps 30, `-crf 23`), máx. 1
+  sesión a la vez; se detiene si hay grabación activa.
+- Streams `url:` (HTTP/broadcaster): `PlayerHTTPSource` (proxy vigilado), no
+  pasan por el engine acestream.
+- Stats/reaper: `_refresh_stats` lee `stat_url` del engine; reaper por
+  idle (20 s) / sin viewers (5 s) / error (60 s); `hls_ready` exige ≥2
+  segmentos.
+
+**Implicaciones para el HLS nativo (Fase 2):**
+- **Servicio / CORS:** hoy mismo-origen (sin CORS). Con HLS nativo, dos
+  opciones: (a) el backend **proxya** `/streams/ace/<id>.m3u8` + segmentos
+  (mismo origen, conserva el token, sin CORS — más trabajo); (b) el navegador
+  lee Outpace directo (otro origen, 6878) → necesita
+  `OUTPACE_MEDIA_CORS_ORIGINS` y cambia el modelo de token/acceso. Decidir en
+  Fase 2.
+- **Audio:** de índice (ffmpeg `0:a:N`) a **idioma**
+  (`preferred_audio_language`) + política global (primer ADTS AAC, o
+  `OUTPACE_HLS_AUDIO_NORMALIZE`). Outpace entrega un packager por pista
+  (variantes: máx. 4/sesión, 8 totales). El esquema `AudioTrack` y el selector
+  del player pasan de índice a idioma.
+- **Subtítulos (pregunta abierta):** ¿el HLS nativo expone
+  `#EXT-X-MEDIA:TYPE=SUBTITLES`? La compat-matrix solo confirma subtítulos
+  DVB/teletext vía conversión de audio opt-in. **Verificar en Fase 2**; si el
+  HLS nativo no los expone, o se mantienen con ffmpeg o el player los pierde.
+- **`compatibility`:** el HLS nativo no re-encode vídeo, así que no se logra con
+  HLS nativo solo. Mantener ffmpeg para `compatibility` (encaja con
+  "transcodificación experimental del tuner") o descartarlo. Decidir en Fase 2.
+- **Streams `url:`:** el HLS nativo es solo acestream; los `url:` mantienen la
+  ruta ffmpeg (o servicio directo).
+- **`get_content_id` echo-only:** `resolve_content_id(infohash)`
+  (`engine_client.py:155`) falla con Outpace. Alternativas: `GET /search`
+  (opt-in `OUTPACE_COMPAT_ACESTREAM_SERVICES=1`) para búsqueda por nombre, o
+  reproducir infohash directo con `ih:`.
+- **Selector `ih:` vs regex:** `engine_probe.py:106` (`session_url`) solo acepta
+  `cid:<40hex>` o `[a-zA-Z0-9_-]+`; los `ih:` (con dos puntos) no encajan.
+  Afecta a los **checks de canal** si se reproduce infohash directo; el flujo por
+  content_id (`cid:`) sí encaja. El player usa `/streams/ace/<id>.m3u8` directo,
+  así que la regex importa sobre todo para el check.
+- **`PLAYER_MAX_SESSIONS` / `PLAYER_HLS_DIR`:** con HLS nativo, Outpace gestiona
+  las sesiones (4096 leases, 6 h). `PLAYER_MAX_SESSIONS` sigue limitando
+  sesiones concurrentes del player; `PLAYER_HLS_DIR` queda sin uso si el
+  navegador lee Outpace directo, o se usa si el backend proxya/cachea.
+- **Stats/reaper:** las sesiones pasan a ser de Outpace (no procesos ffmpeg); el
+  reaper y `_refresh_stats` deben adaptarse (stats vía `/streams/ace/<id>/status`
+  o `/ace/stat`).
 
 ### Fase 1 — Bump a Outpace 1.6.0
 
@@ -110,17 +161,21 @@ Objetivo: cambiar el pin del Dockerfile y revalidar (decisión 6).
 
 ### Fase 2 — HLS nativo en el player
 
-Objetivo: quitar ffmpeg del player (decisión 4).
+Objetivo: quitar ffmpeg del player (decisión 4). Basarse en los hallazgos de la
+Fase 0.
 
 - Modificar `player_service.py` para consumir el HLS de Outpace en vez de lanzar
-  ffmpeg (video copy, audio AAC, HLS out).
-- Mantener ffmpeg solo para grabaciones, `probe_media` y tuner.
-- Gestionar pista de audio y subtítulos desde el HLS de Outpace
-  (`preferred_audio_language`; política `OUTPACE_HLS_AUDIO_NORMALIZE`).
-- **CORS:** el compose de Outpace reenvía `OUTPACE_MEDIA_CORS_ORIGINS`; el
-  `docker-compose.yml` del scraper **no**. Si el player del navegador lee las
-  rutas de media desde otro origen, hay que añadirlo al compose (o servir las
-  rutas desde el mismo origen vía el backend, sin CORS).
+  ffmpeg (para streams acestream). Mantener ffmpeg solo para grabaciones,
+  `probe_media`, tuner y (según se decida) `compatibility` y streams `url:`.
+- Decidir el modelo de servicio: backend proxya (mismo origen, sin CORS,
+  conserva token) vs navegador lee Outpace directo (CORS
+  `OUTPACE_MEDIA_CORS_ORIGINS`).
+- Audio por idioma (`preferred_audio_language`) en vez de índice; adaptar
+  `AudioTrack` y el selector del player.
+- Verificar subtítulos en el HLS nativo (`#EXT-X-MEDIA:TYPE=SUBTITLES`); si no
+  los expone, decidir mantener ffmpeg para ellos o perderlos.
+- `compatibility`: mantener ffmpeg (libx264) o descartar; el HLS nativo no
+  re-encode.
 - Tests backend + journey en vivo (el cambio toca playback).
 
 ### Fase 3 — Desplegar scraper-outpace en el VPS
@@ -160,17 +215,22 @@ Objetivo: completar y optimizar.
 
 ## Riesgos / preguntas abiertas
 
-- El HLS nativo de Outpace: ¿expone múltiples pistas de audio y subtítulos como
-  los espera el player? Verificar en Fase 0.
-- `get_content_id` de Outpace es "echo only" (no resuelve infohash→content_id).
-  El flujo de búsqueda necesita el adaptador `GET /search`
-  (`OUTPACE_COMPAT_ACESTREAM_SERVICES=1`) o reproducir infohashes directo.
-- Selector `ih:` (1.6.0) vs la regex de `session_url` (`engine_probe.py:106`):
-  los ids `ih:` con dos puntos no encajan; verificar si se reproduce infohash
-  directo. El flujo por content_id (`cid:`) sí encaja.
-- Concurrencia multi-sesión (player + checks + grabaciones a la vez).
-- Interacción con WARP (el contenedor lo gestiona; Outpace en modo direct).
-- `PLAYER_MAX_SESSIONS` y `PLAYER_HLS_DIR` siguen aplicando al HLS de Outpace.
+- ~~El HLS nativo expone múltiples pistas de audio~~ → **parcialmente
+  respondido** (Fase 0): audio por idioma (`preferred_audio_language`), un
+  packager por pista (variantes). Subtítulos: **abierto**, verificar si el HLS
+  nativo los expone.
+- ~~`get_content_id` echo-only~~ → **respondido**: no resuelve
+  infohash→content_id. Usar `GET /search` (opt-in) o reproducir infohash
+  directo con `ih:`.
+- ~~Selector `ih:` vs regex (`engine_probe.py:106`)~~ → **respondido**: los `ih:`
+  no encajan; afecta a los checks de canal con infohash directo. El flujo por
+  content_id (`cid:`) sí encaja.
+- Concurrencia multi-sesión (player + checks + grabaciones a la vez): abierto.
+- Interacción con WARP (el contenedor lo gestiona; Outpace en modo direct):
+  abierto.
+- `PLAYER_MAX_SESSIONS` y `PLAYER_HLS_DIR` siguen aplicando al HLS de Outpace:
+  **respondido** (Fase 0): Outpace gestiona sesiones; el reaper/stats del player
+  deben adaptarse.
 - `OUTPACE_SKIP_REPEATS` (por defecto en 1.6.0) vs el contador `downloaded` de
   `SustainedGrowth`: comprobar que los checks de canal siguen pasando.
 - API de settings sin autenticación en 1.6.0: segura solo con bind loopback.
@@ -178,6 +238,8 @@ Objetivo: completar y optimizar.
   `100.64.x.x`): requiere `OUTPACE_TRACKER_ALLOW_NON_GLOBAL=1`.
 - Coste CPU de 1.6.0: ~2% más instrucciones por chunk recibido (#837) y ~6% en
   filtrado de paquetes MPEG-TS (#848); relevante en el VPS de 4 GB.
+- **Nuevo (Fase 0):** `compatibility` (libx264) y streams `url:` no encajan en
+  el HLS nativo; decidir si se mantienen con ffmpeg.
 
 ## Referencias
 

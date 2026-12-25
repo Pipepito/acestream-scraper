@@ -213,6 +213,44 @@ Objetivo: completar y optimizar.
 - Privacidad: ¿el engine reporta a outpace-stream o se desactivan las stats?
 - Multi-arch: amd64, arm64, armv7 (Outpace trae binarios precompilados).
 
+## Listas de canales y Outpace
+
+Servir listas de canales es **agnóstico del engine**: las URLs de reproducción se
+construyen desde un patrón `base_url` + el `content_id` del canal, y la conexión
+al engine va por la ruta de compatibilidad `/ace/getstream`, que Outpace soporta.
+Hay tres formatos:
+
+1. **Listas M3U** (`/api/v1/m3u`, `/tv-channels/m3u`, `/all-streams/m3u`) — para
+   Kodi/IPTV. `PlaylistService` genera el M3U desde los canales; cada entrada
+   lleva una URL de reproducción de `_stream_link(base_url, channel_id)`:
+   - `acestream://` (default) → `acestream://<cid>`, el player lo resuelve.
+   - patrón con `{channel_id}` → p. ej.
+     `http://engine:6878/ace/getstream?id={channel_id}`, apunta directo al engine.
+   - patrón con `{tv_channel_id}` → `/tuner/channel/{tv_channel_id}.ts` (relay).
+   - streams con `stream_url` propio (IPTV HTTP) → tal cual, o vía `/live/` o el relay.
+2. **M3U del tuner** (`/api/v1/tuner/playlist.m3u` + `lineup.json`) — para
+   Jellyfin/Plex/Sportarr. `build_playlist_m3u`: todas las URLs apuntan al
+   **relay** (`{base}/tuner/channel/{tv_channel_id}.ts`), no al engine. EPG en
+   `/tuner/epg.xml`.
+3. **Relay del tuner** (`/api/v1/tuner/channel/<id>.ts`) — `relay_engine_stream`
+   arranca una sesión del engine (`/ace/getstream?id=<cid>&format=json` →
+   `playback_url`), sigue el 302 del engine (mientras siga en su host) y reenvía
+   MPEG-TS de 64 KiB; para la sesión al salir. `relay_registry.try_open` limita
+   los relays concurrentes.
+
+**Con Outpace:** las listas funcionan sin cambios vía `/ace/getstream` (compat).
+- Listas M3U: con `base_url` apuntando a Outpace
+  (`http://localhost:6878/ace/getstream?id={channel_id}`), el player conecta
+  directo a Outpace (MPEG-TS). Con `acestream://`, el player resuelve el enlace.
+- Relay del tuner: el backend se conecta a Outpace vía `/ace/getstream` y
+  reenvía MPEG-TS a Jellyfin/Plex/Sportarr.
+
+**No mezclar con la Fase 2:** el player web (navegador) pasa al HLS nativo
+(`/streams/ace/<id>.m3u8`), pero las listas M3U y el tuner siguen usando el
+MPEG-TS del engine (compat o relay), **no** el HLS nativo. No necesitan cambios
+para Outpace. El `get_content_id` echo-only no afecta a las listas (usan el
+`content_id` ya resuelto); sólo importa en el flujo de búsqueda/importación.
+
 ## Riesgos / preguntas abiertas
 
 - ~~El HLS nativo expone múltiples pistas de audio~~ → **parcialmente

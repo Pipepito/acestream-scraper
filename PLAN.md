@@ -134,9 +134,25 @@ Objetivo: tenerlo todo claro antes de tocar código o desplegar (decisión 5).
   reaper y `_refresh_stats` deben adaptarse (stats vía `/streams/ace/<id>/status`
   o `/ace/stat`).
 
-### Fase 1 — Bump a Outpace 1.6.0
+### Fase 1 — Bump a Outpace 1.6.0  (PIN HECHO — PR #369; revalidación con Docker pendiente)
 
 Objetivo: cambiar el pin del Dockerfile y revalidar (decisión 6).
+
+Estado (2026-12-25): pin y sincronización de versiones hechos en la rama
+`bump/outpace-1.6.0` (commit `d18bd7d9`, 5 archivos: Dockerfile,
+`docs/builder/runtime-options.json`, `docker/testdata/outpace_acceptance.py`,
+`backend/tests/test_acestream_status.py`, `wiki/Docker.md`). PR
+[Pipepito#369](https://github.com/Pipepito/acestream-scraper/pull/369).
+Verificado: digest del tag `1.6.0` contra GHCR (coincide con el pin);
+`start-outpace` no se ve afectado por la supresión de `OUTPACE_BIND` /
+`OUTPACE_RTMP_BIND` / `OUTPACE_DATA_DIR` en 1.6.0 (los exporta explícitamente);
+contratos locales en verde (`validate_documentation.py`,
+`validate_docker_docs_contract.py` 27/27, `validate_command_builder.sh`).
+Pendiente (requiere Docker): tier `images` (build de sabores +
+`outpace --version` = 1.6.0), acceptance en contenedor desechable, y checks de
+canal en vivo (`SustainedGrowth`/`downloaded` con `OUTPACE_SKIP_REPEATS`).
+Revalidación obligatoria antes de desplegar (la release 1.6.0 no tiene
+playback en vivo testeado como conjunto).
 
 - Dockerfile línea 289: `1.5.1@sha256:3f4fc60a…` →
   `1.6.0@sha256:a5ba3ed731a757efcdd5a8cb1a069a3e617b6569ba616f200f682e9b05ab63d0`.

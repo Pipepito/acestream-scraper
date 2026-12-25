@@ -56,6 +56,43 @@ loads the applicable file when working below those directories.
 - Read `CLAUDE.md` for the most detailed project narrative. Use this file for
   Codex-specific operating rules and the layered files for implementation details.
 
+## Project rules: Outpace integration
+
+Working agreement for this Outpace-integration copy of the upstream repository.
+These rules sit on top of the upstream guide above and apply to every change here.
+
+- **Engine.** Outpace (Rust, 1.6.0, digest-pinned in the Dockerfile) is the active
+  playback engine in the `acestream` slot: HTTP 6878, checker 6880, state
+  `/var/lib/outpace` (+ `/var/lib/outpace-check`). The official C++ engine stays as
+  the `scraper-acestream` flavor for rollback/comparison, but must not run while
+  Outpace is active: 0 resources (no process, RAM or active state). One engine at a
+  time; never start both. Do not bump Outpace's version or digest without
+  revalidating the API contract (Outpace's Ace compat-matrix).
+- **Version.** Outpace 1.6.0 (released 2026-12-24) is the pinned version in the
+  Dockerfile: `ghcr.io/outpace-stream/outpace-engine:1.6.0` with digest
+  `sha256:a5ba3ed731a757efcdd5a8cb1a069a3e617b6569ba616f200f682e9b05ab63d0`.
+  PR #368 was validated against 1.5.1, so revalidate the bump (tier `images`,
+  live journey, channel checks) before deploying; keep 1.5.1 for rollback.
+  1.6.0-specific caveats: `OUTPACE_SKIP_REPEATS` is on by default (watch the
+  `downloaded` counters used by SustainedGrowth), the settings API has no
+  authentication (safe only while the engine binds loopback), and
+  `/var/lib/outpace/outpace.toml` is read at startup when present.
+- **Player.** The web player consumes Outpace's native HLS
+  (`/streams/ace/<id>.m3u8`), not the ffmpeg remux. ffmpeg/ffprobe remain in the
+  image only for recordings (DVR), `probe_media` (bitrate) and tuner experimental
+  transcoding — never for the player.
+- **Acexy.** Off by default (`use_acexy=false`): Outpace covers `/ace/getstream`,
+  multi-session and native HLS. Kept working in flavors that include it (rollback),
+  but not configured or tested by default.
+- **Configuration.** `ace_engine_url` defaults to `http://127.0.0.1:6878` (seeded by the settings migration).
+  `ACESTREAM_BIND_ALL=false` in `scraper-outpace`; set `true` only when publishing
+  6878 outside the container. The `scraper-outpace` image sets
+  `ENABLE_ACESTREAM_ENGINE=true`, but docker-compose overrides it with `false` — set
+  `true` (or drop the line) when deploying that flavor.
+- **Flow.** Work on upstream (`Pipepito/acestream-scraper`, branch `develop`);
+  feature PRs target `develop`. Nothing is deployed until everything is clear:
+  decisions closed, plan validated, no surprises on the VPS. See `PLAN.md`.
+
 ## Repository map
 
 - `backend/`: FastAPI, Pydantic v2, SQLAlchemy 2.x, Alembic, APScheduler, pytest.

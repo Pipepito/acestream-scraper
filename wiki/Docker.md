@@ -281,7 +281,7 @@ docker run --rm -p 0.0.0.0:8000:8000 \
 ```
 
 Select the engine by image tag. The planned development tag is
-`develop-scraper-outpace`. Every flavor includes the upstream Outpace 1.5.1
+`develop-scraper-outpace`. Every flavor includes the upstream Outpace 1.6.0
 CLI and license on amd64, arm64 and ARMv7. Check the installed version with
 `docker exec <container> outpace --version`. Only `scraper-outpace` configures
 Outpace as the supervised engine. Other flavors keep their original engine
@@ -301,8 +301,8 @@ depends on the peers.
 Catalogue search is off by default. Outpace cannot resolve a search infohash to
 a content ID. Manual additions, source imports and searching your saved channels
 remain available. Premium and encrypted streams are outside the supported scope.
-See the [upstream API compatibility table](https://github.com/outpace-stream/outpace-engine/blob/v1.5.1/docs/protocol/compat-matrix.md)
-and [source and license](https://github.com/outpace-stream/outpace-engine/tree/v1.5.1).
+See the [upstream API compatibility table](https://github.com/outpace-stream/outpace-engine/blob/v1.6.0/docs/protocol/compat-matrix.md)
+and [source and license](https://github.com/outpace-stream/outpace-engine/tree/v1.6.0).
 
 To test the binary with the bundled video sample on a disposable container,
 use local bootstrap peers and disable external networking. The test completes

@@ -64,7 +64,7 @@ def main():
     base = 'http://127.0.0.1:6878'
     for port in (6878, 6880):
         with urllib.request.urlopen(f'http://127.0.0.1:{port}/webui/api/service?method=get_version', timeout=5) as r:
-            assert json.load(r)['result']['version'] == '1.5.1'
+            assert json.load(r)['result']['version'] == '1.6.0'
     try:
         urllib.request.urlopen(base + '/search?query=smoke', timeout=5)
     except urllib.error.HTTPError as error:

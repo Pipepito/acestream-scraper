@@ -286,7 +286,7 @@ RUN bash /tmp/install-warp-headless.sh
 
 
 # Select the target-platform binary from the verified three-platform release index.
-FROM ghcr.io/outpace-stream/outpace-engine:1.5.1@sha256:3f4fc60a8879f3901d6707113e2748c2ce0bb82a43a53b86fb229d94263b1361 AS outpace-release
+FROM ghcr.io/outpace-stream/outpace-engine:1.6.0@sha256:a5ba3ed731a757efcdd5a8cb1a069a3e617b6569ba616f200f682e9b05ab63d0 AS outpace-release
 
 FROM python:${APP_PYTHON_VERSION}-slim AS runtime-base
 

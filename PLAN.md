@@ -20,9 +20,13 @@ rules: Outpace integration").
    en los sabores que lo incluyen (rollback), pero no se configura ni se prueba.
 4. **HLS nativo en el player.** El player web consume el HLS de Outpace
    (`/streams/ace/<id>.m3u8`, ruta nativa confirmada en `docs/native-api.md`) en
-   vez del remux con ffmpeg. ffmpeg/ffprobe siguen en la imagen, pero solo para
+   vez del remux con ffmpeg. **El backend proxya** ese HLS (mismo origen, sin
+   CORS, conserva el token de media; funciona con `ACESTREAM_BIND_ALL=false`,
+   Outpace en loopback). El modo `compatibility` (libx264) se **descarta**: solo
+   HLS nativo, sin re-encode. ffmpeg/ffprobe siguen en la imagen, pero solo para
    grabaciones (DVR), `probe_media` (bitrate) y transcodificación experimental del
-   tuner — nunca para el player.
+   tuner — nunca para el player. Los streams `url:` (HTTP) se sirven directo o con
+   ffmpeg (decidir en Fase 2).
 5. **Todo claro antes de desplegar.** Ninguna fase de despliegue hasta cerrar las
    decisiones y validar el plan (Fase 0).
 6. **Outpace 1.6.0.** Subimos de 1.5.1 a 1.6.0. Pin en el Dockerfile (línea 289):
@@ -165,17 +169,15 @@ Objetivo: quitar ffmpeg del player (decisión 4). Basarse en los hallazgos de la
 Fase 0.
 
 - Modificar `player_service.py` para consumir el HLS de Outpace en vez de lanzar
-  ffmpeg (para streams acestream). Mantener ffmpeg solo para grabaciones,
-  `probe_media`, tuner y (según se decida) `compatibility` y streams `url:`.
-- Decidir el modelo de servicio: backend proxya (mismo origen, sin CORS,
-  conserva token) vs navegador lee Outpace directo (CORS
-  `OUTPACE_MEDIA_CORS_ORIGINS`).
+  ffmpeg (para streams acestream). El **backend proxya** el HLS de Outpace
+  (mismo origen, sin CORS, conserva el token; decisión 4).
+- `compatibility` se **descarta**: solo HLS nativo, sin re-encode (decisión 4).
+- Mantener ffmpeg solo para grabaciones, `probe_media` y tuner; los streams
+  `url:` (HTTP) se sirven directo o con ffmpeg (decidir aquí).
 - Audio por idioma (`preferred_audio_language`) en vez de índice; adaptar
   `AudioTrack` y el selector del player.
 - Verificar subtítulos en el HLS nativo (`#EXT-X-MEDIA:TYPE=SUBTITLES`); si no
   los expone, decidir mantener ffmpeg para ellos o perderlos.
-- `compatibility`: mantener ffmpeg (libx264) o descartar; el HLS nativo no
-  re-encode.
 - Tests backend + journey en vivo (el cambio toca playback).
 
 ### Fase 3 — Desplegar scraper-outpace en el VPS
@@ -276,8 +278,9 @@ para Outpace. El `get_content_id` echo-only no afecta a las listas (usan el
   `100.64.x.x`): requiere `OUTPACE_TRACKER_ALLOW_NON_GLOBAL=1`.
 - Coste CPU de 1.6.0: ~2% más instrucciones por chunk recibido (#837) y ~6% en
   filtrado de paquetes MPEG-TS (#848); relevante en el VPS de 4 GB.
-- **Nuevo (Fase 0):** `compatibility` (libx264) y streams `url:` no encajan en
-  el HLS nativo; decidir si se mantienen con ffmpeg.
+- ~~`compatibility` (libx264)~~ → **descartado** (decisión 4): solo HLS nativo,
+  sin re-encode. Streams `url:` (HTTP): decidir si se sirven directo o con ffmpeg
+  en Fase 2.
 
 ## Referencias
 
